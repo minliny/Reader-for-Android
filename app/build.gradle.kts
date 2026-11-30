@@ -42,8 +42,16 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    packaging { jniLibs { useLegacyPackaging = false; keepDebugSymbols += "**/*.so" } }
+    packaging { jniLibs { useLegacyPackaging = false } }
     testOptions { execution = "HOST" }
+}
+
+androidComponents {
+    // Keep symbols for debug APK inspection without carrying them into a
+    // release package.
+    onVariants(selector().withBuildType("debug")) { variant ->
+        variant.packaging.jniLibs.keepDebugSymbols.add("**/*.so")
+    }
 }
 
 tasks.register("writeDebugRuntimeArtifacts") {

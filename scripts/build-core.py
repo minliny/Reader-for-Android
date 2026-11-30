@@ -19,6 +19,14 @@ from core_dependency import check_binding, check_snapshot, snapshot, sync_bindin
 LINK_OPTIONS = "-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
 
 
+def cargo_target_directory():
+    configured = os.environ.get("CARGO_TARGET_DIR")
+    path = Path(configured).expanduser() if configured else ROOT / ".build/core-target"
+    if not path.is_absolute():
+        path = ROOT / path
+    return path.resolve()
+
+
 def dependencies(sdk):
     value = config()
     ndk = sdk / "ndk" / value["ndkVersion"]
@@ -94,6 +102,10 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.timeout <= 1800:
         parser.error("--timeout must be between 1 and 1800 seconds")
+    cargo_target_dir = cargo_target_directory()
+    build_jobs = os.environ.get("READER_BUILD_JOBS", "4")
+    if not build_jobs.isdigit() or int(build_jobs) < 1:
+        parser.error("READER_BUILD_JOBS must be a positive integer")
     run = ROOT / ".build/core-runs" / str(uuid.uuid4())
     run.mkdir(parents=True)
     result = {"schemaVersion": 1, "startedAt": utc_now(), "runDirectory": str(run),
@@ -112,7 +124,7 @@ def main():
         wrapper = cmake_wrapper(deps["cmake"])
         # CMake records its absolute source directory. Each immutable Core
         # snapshot needs its own JNI cache; Cargo keeps the same explicit cache.
-        jni_root = ROOT / ".build/core-target/android-jni" / config()["commit"]
+        jni_root = cargo_target_dir / "android-jni" / config()["commit"]
         expected_cmake_source = str(source / "bindings/android/jni")
         for abi in config()["abis"]:
             cmake_cache = jni_root / "cmake" / abi / "CMakeCache.txt"
@@ -129,7 +141,7 @@ def main():
                   "ccFlagsParsing": "CC_SHELL_ESCAPED_FLAGS=1",
                   "leaseOrchestratorSha256": file_sha(ROOT / "scripts/build-lease.mjs"),
                   "androidApi": config()["minimumAndroidApi"], "abis": config()["abis"],
-                  "sourcePath": str(source), "cargoTargetDirectory": str(ROOT / ".build/core-target"),
+                  "sourcePath": str(source), "cargoTargetDirectory": str(cargo_target_dir),
                   "androidJniBuildDirectory": str(jni_root),
                   "dependencies": deps, "toolVersions": tool_versions,
                   "javaWrapper": {item["destination"]: item["sha256"] for item in config()["files"]},
@@ -143,8 +155,8 @@ def main():
             env = {**os.environ, "ANDROID_HOME": str(sdk), "ANDROID_SDK_ROOT": str(sdk),
                    "ANDROID_NDK_HOME": deps["ndk"], "ANDROID_NDK_ROOT": deps["ndk"],
                    "ANDROID_ABIS": "arm64-v8a", "ANDROID_API": "24", "CMAKE": str(wrapper),
-                   "CARGO_TARGET_DIR": str(ROOT / ".build/core-target"), "CARGO_BUILD_JOBS": "1",
-                   "CARGO_NET_OFFLINE": "true", "CMAKE_BUILD_PARALLEL_LEVEL": "1",
+                   "CARGO_TARGET_DIR": str(cargo_target_dir), "CARGO_BUILD_JOBS": build_jobs,
+                   "CARGO_NET_OFFLINE": "true", "CMAKE_BUILD_PARALLEL_LEVEL": build_jobs,
                    "LIBCLANG_PATH": deps["libclangDirectory"],
                    # The canonical script quotes its sysroot paths. cc-rs's
                    # default whitespace parser preserves those quote bytes;

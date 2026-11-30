@@ -13,7 +13,7 @@ python3 scripts/build-core.py --timeout 900
 
 Set `READER_CORE_ROOT` to a local repository containing the fixed commit if it cannot be found in the surrounding Reader workspace. Set `ANDROID_HOME`, or use ignored `local.properties` with `sdk.dir`. Dependencies are never downloaded or silently replaced by these entries.
 
-The source is extracted by `git archive` into `.build/core-source/<commit>`. Private Git metadata binds that same archive to the real commit for Core's existing build identity. The canonical `build-android-jni.sh` is reused with `.build/core-target`, one worker, `nice 15`, offline Cargo and the shared Reader build-resource lease. Its nested Java wrapper/sample and optional Kotlin sample compilation is recorded; business tests are not added. CMake receives explicit 16KB final-link flags. ELF alignment and actual 16KB runtime behavior have separate statuses.
+The source is extracted by `git archive` into `.build/core-source/<commit>`. Private Git metadata binds that same archive to the real commit for Core's existing build identity. The canonical `build-android-jni.sh` is reused with `CARGO_TARGET_DIR` (default `.build/core-target`), `READER_BUILD_JOBS` (default `4`), `nice 15`, offline Cargo and the shared Reader build-resource lease. Its nested Java wrapper/sample and optional Kotlin sample compilation is recorded; business tests are not added. CMake receives explicit 16KB final-link flags. ELF alignment and actual 16KB runtime behavior have separate statuses.
 
 ## App artifact
 
