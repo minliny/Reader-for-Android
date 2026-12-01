@@ -125,7 +125,7 @@ class ManagementReceiptPolicyTest {
         assertThrows(IllegalStateException::class.java) { ManagementReceiptPolicy.receipt(assignment, foreign) }
     }
 
-    @Test fun explicitRejectedReceiptIsTerminalButRemovalRequiresSeparateOwner() {
+    @Test fun explicitRejectedReceiptIsTerminalAndUnsupportedMethodRequiresSeparateOwner() {
         val rejected = receipt().put("outcome", "rejected").put("data", JSONObject().put("error", JSONObject()
             .put("code", "INVALID_PARAMS").put("message", "Original group was absent")))
         val result = ManagementReceiptPolicy.receipt(record(), rejected)
@@ -133,7 +133,14 @@ class ManagementReceiptPolicyTest {
         assertEquals("Original group was absent", result.rejection?.message)
         assertThrows(IllegalStateException::class.java) { ManagementReceiptPolicy.receipt(record(), rejected.put("outcome", "unknown")) }
         val removal = record("bookshelf.remove", JSONObject().put("sourceId", "local").put("bookId", "original"))
-        assertThrows(IllegalStateException::class.java) { ManagementReceiptPolicy.parameters(removal) }
+        val decodedRemoval = ManagementReceiptPolicy.parameters(removal)
+        assertEquals("bookshelf.remove", decodedRemoval.getJSONObject("mutation").getString("method"))
+        assertThrows(IllegalStateException::class.java) {
+            ManagementReceiptPolicy.parameters(record("bookshelf.removeBatch", JSONObject().put("targets", org.json.JSONArray())))
+        }
+        val unrelated = record("bookmark.add", JSONObject().put("bookId", "original"))
+        val failure = assertThrows(IllegalStateException::class.java) { ManagementReceiptPolicy.parameters(unrelated) }
+        assertEquals("MANAGEMENT_METHOD_REQUIRES_ITS_OWN_OWNER", failure.message)
     }
 
     @Test fun knownWarmReceiptAndRequestGenerationCannotBeDowngradedByOldDisk() {
