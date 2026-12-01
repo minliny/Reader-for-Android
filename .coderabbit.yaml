@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: "zh-CN"
+early_access: false
+
+reviews:
+  profile: "chill"
+  poem: false
+  collapse_walkthrough: true
+  high_level_summary: true
+  auto_review:
+    enabled: true
+    drafts: false
+  path_filters:
+    - "!**/generated/**"
+    - "!app/src/main/assets/fonts/**"
+    - "!app/src/main/res/drawable*/**"
+    - "!**/*.png"
+    - "!**/*.svg"
+    - "!**/*.ttf"
+    - "!**/*.otf"
+  path_instructions:
+    - path: "**/*.kt"
+      instructions: |
+        重点核查协程与主线程阻塞（如热路径 runBlocking）、未保护的非空断言（!!）、生命周期与资源释放，以及 Core / Host 边界（业务状态归 Reader-Core）。
+    - path: "**/*.java"
+      instructions: |
+        重点核查 JNI 资源释放、线程安全与 Core / Host 边界。
+    - path: "scripts/**"
+      instructions: |
+        重点核查 Core 依赖校验与路径可移植性，禁止硬编码本机路径。
