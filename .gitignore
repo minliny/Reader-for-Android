@@ -50,6 +50,7 @@ SKILL.md
 **/.github/prompts/
 **/.github/instructions/
 **/.github/copilot-instructions.md
+!.github/copilot-instructions.md
 /branch-archives/
 
 # Local Android build inputs, native artifacts and private device evidence
