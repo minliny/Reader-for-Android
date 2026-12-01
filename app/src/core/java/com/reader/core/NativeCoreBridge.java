@@ -7,6 +7,20 @@ public final class NativeCoreBridge {
     public static final int MAX_ASSET_CHUNK_BYTES = 1024 * 1024;
     /** Core-owned response asset total bound; mirrors the fixed C ABI. */
     public static final long MAX_ASSET_TOTAL_BYTES = 128L * 1024 * 1024;
+    /** `rc_runtime_read_prepared_entry` params envelope bound. */
+    public static final int MAX_PREPARED_ENTRY_PARAMS_BYTES = 8192;
+    /** `rc_runtime_read_prepared_entry` result bound. */
+    public static final int MAX_PREPARED_ENTRY_OUTPUT_BYTES = 1024 * 1024;
+    /** `rc_storage_probe_v1` output bound. */
+    public static final int MAX_STORAGE_PROBE_OUTPUT_BYTES = 64 * 1024;
+    /** `rc_storage_probe_v1` absolute data-directory bound. */
+    public static final int MAX_STORAGE_PROBE_DIRECTORY_BYTES = 4096;
+    /** `rc_library_export_read_only_v1` output bound. */
+    public static final int MAX_LIBRARY_EXPORT_OUTPUT_BYTES = 28 * 1024 * 1024;
+    /** Core-owned password input bound for library export. */
+    public static final int MAX_LIBRARY_EXPORT_PASSWORD_BYTES = 1024;
+    /** `rc_library_backup_identity_v1` output bound. */
+    public static final int MAX_LIBRARY_BACKUP_IDENTITY_OUTPUT_BYTES = 64 * 1024;
 
     static {
         System.loadLibrary("reader_core_jni");
@@ -49,6 +63,85 @@ public final class NativeCoreBridge {
         return nativeReadEpubEntry(archive, entry, maximumBytes);
     }
 
+    /**
+     * Read one prepared entry synchronously, without worker/event dispatch.
+     *
+     * @param paramsJson prepared-entry params envelope, 1..8192 UTF-8 bytes
+     * @return the Core result bytes; free happens inside JNI
+     * @throws ReaderCoreAssetException when Core rejects the params or the
+     *         storage state is not prepared
+     */
+    public static byte[] readPreparedEntryBytes(long handle, String paramsJson) {
+        byte[] params = utf8Strict(paramsJson, "paramsJson", false);
+        if (params.length > MAX_PREPARED_ENTRY_PARAMS_BYTES) {
+            throw new IllegalArgumentException(
+                    "paramsJson must be at most " + MAX_PREPARED_ENTRY_PARAMS_BYTES + " bytes");
+        }
+        return nativeReadPreparedEntry(handle, params);
+    }
+
+    /** UTF-8 convenience view over {@link #readPreparedEntryBytes}. */
+    public static String readPreparedEntry(long handle, String paramsJson) {
+        return new String(readPreparedEntryBytes(handle, paramsJson), StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Strictly encode UTF-8 text into a source-declared charset.
+     *
+     * @param maximumBytes positive output bound enforced by Core
+     * @return encoded bytes in the requested charset (not necessarily UTF-8)
+     * @throws ReaderCoreAssetException for unknown charsets, unmappable
+     *         characters, or oversized output
+     */
+    public static byte[] encodeText(String text, String charset, long maximumBytes) {
+        if (maximumBytes <= 0) {
+            throw new IllegalArgumentException("maximumBytes must be positive");
+        }
+        byte[] textBytes = utf8Strict(text, "text", true);
+        byte[] charsetBytes = assetPathUtf8(charset, "charset");
+        return nativeTextEncode(textBytes, charsetBytes, maximumBytes);
+    }
+
+    /**
+     * Read-only storage layout probe; requires no runtime and performs no write.
+     *
+     * @param dataDirectory absolute UTF-8 app data directory
+     * @return Core's bounded JSON admission response (at most 64 KiB)
+     * @throws ReaderCoreAssetException when Core rejects the path or admission
+     */
+    public static String probeStorage(String dataDirectory) {
+        byte[] directory = assetPathUtf8(dataDirectory, "dataDirectory");
+        if (directory.length > MAX_STORAGE_PROBE_DIRECTORY_BYTES) {
+            throw new IllegalArgumentException(
+                    "dataDirectory must be at most " + MAX_STORAGE_PROBE_DIRECTORY_BYTES + " bytes");
+        }
+        if (!dataDirectory.startsWith("/")) {
+            throw new IllegalArgumentException("dataDirectory must be absolute");
+        }
+        return new String(nativeStorageProbe(directory), StandardCharsets.UTF_8);
+    }
+
+    /** Read-only encrypted metadata export for the local Library47 directory. */
+    public static byte[] exportLibraryReadOnlyBytes(String dataDirectory, String password) {
+        byte[] directory = absolutePathUtf8(dataDirectory, "dataDirectory", MAX_STORAGE_PROBE_DIRECTORY_BYTES);
+        byte[] secret = utf8Strict(password, "password", false);
+        if (secret.length > MAX_LIBRARY_EXPORT_PASSWORD_BYTES) {
+            throw new IllegalArgumentException("password must be at most 1024 UTF-8 bytes");
+        }
+        return nativeLibraryExportReadOnly(directory, secret);
+    }
+
+    /** UTF-8 convenience view over {@link #exportLibraryReadOnlyBytes}. */
+    public static String exportLibraryReadOnly(String dataDirectory, String password) {
+        return new String(exportLibraryReadOnlyBytes(dataDirectory, password), StandardCharsets.UTF_8);
+    }
+
+    /** Read-only public library identity and writer fingerprint. */
+    public static String libraryBackupIdentity(String dataDirectory) {
+        byte[] directory = absolutePathUtf8(dataDirectory, "dataDirectory", MAX_STORAGE_PROBE_DIRECTORY_BYTES);
+        return new String(nativeLibraryBackupIdentity(directory), StandardCharsets.UTF_8);
+    }
+
     private static byte[] assetPathUtf8(String value, String field) {
         if (value == null) {
             throw new NullPointerException(field);
@@ -58,6 +151,14 @@ public final class NativeCoreBridge {
             throw new IllegalArgumentException(field + " must be non-empty UTF-8 without NUL");
         }
         return value.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static byte[] absolutePathUtf8(String value, String field, int maximumBytes) {
+        byte[] bytes = assetPathUtf8(value, field);
+        if (!value.startsWith("/") || bytes.length > maximumBytes) {
+            throw new IllegalArgumentException(field + " must be absolute and at most " + maximumBytes + " UTF-8 bytes");
+        }
+        return bytes;
     }
 
     public static native String pingSmoke();
@@ -191,6 +292,32 @@ public final class NativeCoreBridge {
 
     private static native byte[] nativeReadEpubEntry(
             byte[] authorizedArchivePathUtf8, byte[] canonicalEntryUtf8, long maximumBytes);
+
+    private static native byte[] nativeStorageProbe(byte[] dataDirectoryUtf8);
+
+    private static native byte[] nativeLibraryExportReadOnly(
+            byte[] dataDirectoryUtf8, byte[] passwordUtf8);
+
+    private static native byte[] nativeLibraryBackupIdentity(byte[] dataDirectoryUtf8);
+
+    private static native byte[] nativeReadPreparedEntry(long handle, byte[] paramsJsonUtf8);
+
+    private static native byte[] nativeTextEncode(
+            byte[] textUtf8, byte[] charsetUtf8, long maximumBytes);
+
+    /** Strict UTF-8 conversion: rejects NUL and unpaired surrogates. */
+    private static byte[] utf8Strict(String value, String field, boolean allowEmpty) {
+        if (value == null) {
+            throw new NullPointerException(field);
+        }
+        if (!allowEmpty && value.isEmpty()) {
+            throw new IllegalArgumentException(field + " must be non-empty");
+        }
+        if (value.indexOf('\0') >= 0 || !StandardCharsets.UTF_8.newEncoder().canEncode(value)) {
+            throw new IllegalArgumentException(field + " must be valid UTF-8 text without NUL");
+        }
+        return value.getBytes(StandardCharsets.UTF_8);
+    }
 
     private static void requirePositive(long value, String field) {
         if (value <= 0) {

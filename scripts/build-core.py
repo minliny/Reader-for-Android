@@ -148,6 +148,13 @@ def main():
                   "nestedCompilations": config()["nestedCompilations"], "businessTests": "NOT_RUN"}
         write_json(run / "inputs.json", inputs)
         result["inputsSha256"] = file_sha(run / "inputs.json")
+        # Core's reader-build-info requires the Core-owned content snapshot
+        # (with a SHA-256 `fingerprint`) as READER_CORE_BUILD_INPUT_SNAPSHOT.
+        # Reuse Core's own capture tool instead of deriving a second format.
+        core_snapshot = run / "core-input-snapshot.json"
+        subprocess.run([deps["tools"]["node"], str(source / "scripts/build-input-snapshot.mjs"), "prepare",
+                        str(core_snapshot), str(run / "native-identity.json")], cwd=source, check=True)
+        result["coreInputFingerprint"] = json.loads(core_snapshot.read_text())["fingerprint"]
         if args.prepare_only:
             result["result"] = "PASS_PREPARE_ONLY"
             result["compilation"] = "NOT_RUN"
@@ -164,7 +171,7 @@ def main():
                    "CC_SHELL_ESCAPED_FLAGS": "1",
                    "ANDROID_JNI_BUILD_ROOT": str(jni_root),
                    "READER_CORE_BUILD_IDENTITY_OUTPUT": str(run / "native-identity.json"),
-                   "READER_CORE_BUILD_INPUT_SNAPSHOT": str(run / "inputs.json")}
+                   "READER_CORE_BUILD_INPUT_SNAPSHOT": str(core_snapshot)}
             command = [deps["tools"]["nice"], "-n", "15", deps["tools"]["node"],
                        str(ROOT / "scripts/build-lease.mjs"), "--module",
                        str(source / "scripts/lib/build-resource-lock.mjs"), "--", deps["tools"]["bash"],
