@@ -71,12 +71,14 @@ internal class ReaderShelfManagement(
     private fun writable(revision: String) = usable(revision) && !state.value.hasPending
     fun editName(value: String, revision: String) { if (writable(revision)) mutable.update { it.copy(name = value) } }
     fun editGroup(group: ShelfGroup?, revision: String) {
-        if (writable(revision) && (group == null || group in state.value.read!!.groups)) mutable.update {
+        val read = state.value.read ?: return
+        if (writable(revision) && (group == null || group in read.groups)) mutable.update {
             it.copy(editing = group, name = group?.groupName.orEmpty(), confirmation = null)
         }
     }
     fun toggleBook(key: ShelfBookKey, revision: String) {
-        if (!writable(revision) || state.value.read!!.books.none { it.sourceId == key.sourceId && it.id == key.bookId }) return
+        val read = state.value.read ?: return
+        if (!writable(revision) || read.books.none { it.sourceId == key.sourceId && it.id == key.bookId }) return
         mutable.update { it.copy(selected = if (key in it.selected) it.selected.filterNot { old -> old == key } else it.selected + key,
             confirmation = null) }
     }
@@ -148,8 +150,10 @@ internal class ReaderShelfManagement(
                 is ShelfManagementIntent.Remove -> {
                     val result = library().removeShelfBooks(intent.targets) // N >= 1 always uses one original Core batch.
                     if (result.confirmation == ManagementConfirmation.UNKNOWN) throw PendingOperationException(result.operationId, result.method)
-                    if (result.confirmation == ManagementConfirmation.REJECTED) throw CoreCommandException(result.method,
-                        org.json.JSONObject(result.rejection!!.originalErrorJson))
+                    if (result.confirmation == ManagementConfirmation.REJECTED) {
+                        val rejection = result.rejection ?: error("MISSING_MANAGEMENT_REJECTION")
+                        throw CoreCommandException(result.method, org.json.JSONObject(rejection.originalErrorJson))
+                    }
                     val batch = requireNotNull(result.batchRemoval)
                     if (batch.removedTargets.isEmpty()) "所选目标原已不在书架。" else
                         "${batch.removedTargets.size} 本书已移出书架。所选书籍的阅读位置、正文修改和阅读缓存已清除；原文件已保留。"

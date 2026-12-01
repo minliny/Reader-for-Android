@@ -2,6 +2,7 @@ package io.reader.android.ui
 
 import android.app.Application
 import android.net.Uri
+import android.os.Looper
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -145,23 +146,28 @@ internal fun ReaderViewModel.ttsAction(reading: ReadingSession, action: suspend 
     }
 }
 
+private inline fun <T> runTtsCoreCall(crossinline block: suspend () -> T): T {
+    check(Looper.myLooper() != Looper.getMainLooper()) { "TTS_CORE_CALL_ON_MAIN" }
+    return runBlocking { block() }
+}
+
 internal fun ReaderViewModel.createTtsCoordinator(reading: ReadingSession, ticket: Long): ReaderTtsPlaybackCoordinator {
     val playbackOwner = UUID.randomUUID()
     return ReaderTtsPlaybackCoordinator(
         commands = object : ReaderTtsPlaybackCommands {
             override fun queuePlay(plan: io.reader.android.runtime.ReaderTtsSlicePlan, startSliceIndex: Int): ReaderTtsQueueSnapshot =
-                runBlocking { library.ttsQueuePlay(plan, startSliceIndex, playbackOwner) }
+                runTtsCoreCall { library.ttsQueuePlay(plan, startSliceIndex, playbackOwner) }
             override fun queuePause(chapter: ReaderTtsChapterRef): ReaderTtsQueueSnapshot =
-                runBlocking { library.ttsQueuePause(chapter, playbackOwner) }
+                runTtsCoreCall { library.ttsQueuePause(chapter, playbackOwner) }
             override fun queueResume(chapter: ReaderTtsChapterRef): ReaderTtsQueueSnapshot =
-                runBlocking { library.ttsQueueResume(chapter, playbackOwner) }
+                runTtsCoreCall { library.ttsQueueResume(chapter, playbackOwner) }
             override fun queueStop(chapter: ReaderTtsChapterRef): ReaderTtsQueueSnapshot =
-                runBlocking { library.ttsQueueStop(chapter, playbackOwner) }
+                runTtsCoreCall { library.ttsQueueStop(chapter, playbackOwner) }
             override fun queueSetRate(chapter: ReaderTtsChapterRef, rate: Int): ReaderTtsQueueSetRateResult =
-                runBlocking { library.ttsQueueSetRate(chapter, rate, playbackOwner) }
+                runTtsCoreCall { library.ttsQueueSetRate(chapter, rate, playbackOwner) }
             override fun queueReportCallback(chapter: ReaderTtsChapterRef, sliceIndex: Int, status: ReaderTtsSliceStatus,
                 callbackId: String, failurePolicy: ReaderTtsFailurePolicy, failureLimit: Int): ReaderTtsQueueCallbackResult =
-                runBlocking { library.ttsQueueReportCallback(chapter, sliceIndex, status, callbackId, failurePolicy,
+                runTtsCoreCall { library.ttsQueueReportCallback(chapter, sliceIndex, status, callbackId, failurePolicy,
                     failureLimit, playbackOwner) }
         },
         engine = AndroidTextToSpeechEngine(getApplication<Application>().applicationContext),

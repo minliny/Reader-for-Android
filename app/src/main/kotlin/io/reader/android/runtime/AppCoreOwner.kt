@@ -71,7 +71,7 @@ internal class AppCoreOwner(application: Application, private val recoveryFeed: 
     private val bridgeDelegate = lazy {
         val transport = ActorCoreTransport(this, actor, HostNonAdmissionJournalSink(journal), CoreReadRequestLane { lease ->
             requireLane(lease)
-            lane.get()!!.observer
+            requireHeldLaneState().observer
         })
         val protocolLane = object : ProtocolRecoveryLane {
             override fun assertHeld() = requireHeldLane()
@@ -95,9 +95,9 @@ internal class AppCoreOwner(application: Application, private val recoveryFeed: 
     // Construction has no session access and never fabricates a lease or creates Native.
     private val serviceTransport: CoreTransport = object : CoreTransport {
         private fun bound(): CoreTransport {
-            requireHeldLane()
-            lane.get()!!.observer?.ensureActive()
-            return bridgeDelegate.value.forClient(lane.get()!!.lease)
+            val held = requireHeldLaneState()
+            held.observer?.ensureActive()
+            return bridgeDelegate.value.forClient(held.lease)
         }
         override val session get() = bound().session
         override fun request(method: String, params: JSONObject, timeoutMs: Long, beforeSend: (Long) -> Unit,
@@ -115,7 +115,7 @@ internal class AppCoreOwner(application: Application, private val recoveryFeed: 
     private val mangaProgressService by lazy {
         requireHeldLane()
         ReaderMangaProgressService(serviceTransport, journal, ::requireHeldLane,
-            { requireHeldLane(); lane.get()!!.lease.toString() },
+            { requireHeldLaneState().lease.toString() },
             { if (actorDelegate.isInitialized()) actorDelegate.value.runtimeSession else null },
             ::beforeMangaProgressWrite)
     }
@@ -192,7 +192,7 @@ internal class AppCoreOwner(application: Application, private val recoveryFeed: 
         val transport: CoreTransport = object : CoreTransport {
             private fun bound(): CoreTransport {
                 owner.requireLane(lease)
-                owner.lane.get()!!.observer?.ensureActive()
+                owner.requireHeldLaneState().observer?.ensureActive()
                 return owner.bridgeDelegate.value.forClient(lease)
             }
             override val session get() = bound().session
@@ -305,7 +305,7 @@ internal class AppCoreOwner(application: Application, private val recoveryFeed: 
         }
         fun currentTurn(): ReaderOperationOwner.Turn {
             owner.requireBusinessLane(lease)
-            return owner.lane.get()!!.turn ?: error("NO_BUSINESS_TURN")
+            return owner.requireHeldLaneState().turn ?: error("NO_BUSINESS_TURN")
         }
         fun registerSearchCleanup(turn: ReaderOperationOwner.Turn, sessionId: String, closeOriginal: suspend () -> Unit) {
             registerRetiringCleanup(turn, "search:$sessionId", closeOriginal = closeOriginal)
@@ -357,22 +357,26 @@ internal class AppCoreOwner(application: Application, private val recoveryFeed: 
         val assertHeld: () -> Unit, val turn: ReaderOperationOwner.Turn?,
         val observer: ReaderReadObservers.ReadObserver? = null,
         val ttsCleanup: ReaderTtsChapterRef? = null)
-    override fun requireHeldLane() {
+    private fun requireHeldLaneState(): Lane {
         check(Looper.myLooper() != Looper.getMainLooper()) { "CORE_TRANSPORT_ON_MAIN" }
         val held = lane.get() ?: error("CORE_TRANSPORT_OUTSIDE_OWNER_LANE")
         held.assertHeld()
+        return held
+    }
+    override fun requireHeldLane() {
+        requireHeldLaneState()
     }
     override fun requireLane(lease: ReaderOperationOwner.ClientLease) {
-        requireHeldLane()
-        check(lane.get()!!.lease == lease) { "FOREIGN_LIBRARY_CLIENT_LANE" }
+        val held = requireHeldLaneState()
+        check(held.lease == lease) { "FOREIGN_LIBRARY_CLIENT_LANE" }
     }
     internal fun requireBusinessLane(lease: ReaderOperationOwner.ClientLease) {
         requireLane(lease)
-        check(lane.get()!!.purpose == Purpose.Business) { "NEW_BUSINESS_REQUIRES_ADMITTED_TURN" }
+        check(requireHeldLaneState().purpose == Purpose.Business) { "NEW_BUSINESS_REQUIRES_ADMITTED_TURN" }
     }
     override fun requireRequestLane(lease: ReaderOperationOwner.ClientLease, method: String, params: JSONObject) {
         requireLane(lease)
-        val held = lane.get()!!
+        val held = requireHeldLaneState()
         if (held.purpose != Purpose.Business) {
             val exactTtsStop = held.purpose == Purpose.Cleanup && held.ttsCleanup != null && method == "tts.queue.stop" &&
                 params.length() == 1 && params.optJSONObject("chapter")?.let(ReaderTtsPolicy::chapter) == held.ttsCleanup
