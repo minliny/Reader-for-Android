@@ -9,7 +9,10 @@ public final class ReaderCoreRuntime implements Closeable {
     private static final int PROTOCOL_VERSION = 1;
     private static final long FIRST_GENERATED_REQUEST_ID = 1000L;
 
-    private long handle;
+    private final Object eventLock = new Object();
+    // Command/control methods and close serialize on this, while polling
+    // observes handle under its independent event lock.
+    private volatile long handle;
     private long nextRequestId = FIRST_GENERATED_REQUEST_ID;
     // Native has already copied this event. Keep the sole Java copy if String
     // allocation fails; either poll API can resume this same delivery.
@@ -132,14 +135,49 @@ public final class ReaderCoreRuntime implements Closeable {
         NativeCoreBridge.assetRelease(requireHandle(), requestId, operationId, assetId);
     }
 
-    public synchronized byte[] pollEventBytes(long timeout, TimeUnit unit) {
-        long runtimeHandle = requireHandle();
-        if (undecodedEventBytes != null) {
-            byte[] bytes = undecodedEventBytes;
-            undecodedEventBytes = null;
-            return bytes;
+    /**
+     * Synchronous prepared-entry read. Serializes with {@link #close()} and
+     * returns Core's JSON bytes as UTF-8 text.
+     */
+    public synchronized String readPreparedEntry(String paramsJson) {
+        return NativeCoreBridge.readPreparedEntry(requireHandle(), paramsJson);
+    }
+
+    /** Raw bytes variant of {@link #readPreparedEntry} for non-text payloads. */
+    public synchronized byte[] readPreparedEntryBytes(String paramsJson) {
+        return NativeCoreBridge.readPreparedEntryBytes(requireHandle(), paramsJson);
+    }
+
+    /** Read-only storage admission probe; needs no runtime and writes nothing. */
+    public static String probeStorage(String dataDirectory) {
+        return NativeCoreBridge.probeStorage(dataDirectory);
+    }
+
+    /** Read-only encrypted metadata export for the local Library47 directory. */
+    public static byte[] exportLibraryReadOnlyBytes(String dataDirectory, String password) {
+        return NativeCoreBridge.exportLibraryReadOnlyBytes(dataDirectory, password);
+    }
+
+    /** Read-only public library identity and writer fingerprint. */
+    public static String libraryBackupIdentity(String dataDirectory) {
+        return NativeCoreBridge.libraryBackupIdentity(dataDirectory);
+    }
+
+    /** Strict charset encoding in Core; returns bytes in the requested charset. */
+    public static byte[] encodeText(String text, String charset, long maximumBytes) {
+        return NativeCoreBridge.encodeText(text, charset, maximumBytes);
+    }
+
+    public byte[] pollEventBytes(long timeout, TimeUnit unit) {
+        synchronized (eventLock) {
+            long runtimeHandle = requireHandle();
+            if (undecodedEventBytes != null) {
+                byte[] bytes = undecodedEventBytes;
+                undecodedEventBytes = null;
+                return bytes;
+            }
+            return pollNativeEvent(runtimeHandle, timeout, unit);
         }
-        return pollNativeEvent(runtimeHandle, timeout, unit);
     }
 
     private byte[] pollNativeEvent(long runtimeHandle, long timeout, TimeUnit unit) {
@@ -150,17 +188,19 @@ public final class ReaderCoreRuntime implements Closeable {
         return NativeCoreBridge.pollEvent(runtimeHandle, timeoutMillis);
     }
 
-    public synchronized String pollEvent(long timeout, TimeUnit unit) {
-        long runtimeHandle = requireHandle();
-        if (undecodedEventBytes == null) {
-            undecodedEventBytes = pollNativeEvent(runtimeHandle, timeout, unit);
+    public String pollEvent(long timeout, TimeUnit unit) {
+        synchronized (eventLock) {
+            long runtimeHandle = requireHandle();
+            if (undecodedEventBytes == null) {
+                undecodedEventBytes = pollNativeEvent(runtimeHandle, timeout, unit);
+            }
+            if (undecodedEventBytes == null) {
+                return null;
+            }
+            String event = new String(undecodedEventBytes, StandardCharsets.UTF_8);
+            undecodedEventBytes = null;
+            return event;
         }
-        if (undecodedEventBytes == null) {
-            return null;
-        }
-        String event = new String(undecodedEventBytes, StandardCharsets.UTF_8);
-        undecodedEventBytes = null;
-        return event;
     }
 
     public synchronized long sendHostComplete(long operationId, String resultJson) {
@@ -202,11 +242,17 @@ public final class ReaderCoreRuntime implements Closeable {
 
     @Override
     public synchronized void close() {
-        if (handle != 0) {
-            NativeCoreBridge.destroy(handle);
-            handle = 0;
+        long closing = handle;
+        if (closing == 0) {
+            return;
         }
-        undecodedEventBytes = null;
+        handle = 0;
+        // Wake native poll before taking the event lock. Both Java close
+        // callers remain serialized until the old runtime and slot retire.
+        NativeCoreBridge.destroy(closing);
+        synchronized (eventLock) {
+            undecodedEventBytes = null;
+        }
     }
 
     private static ReaderCoreException synchronousFailure(String operation, int status) {
@@ -218,10 +264,11 @@ public final class ReaderCoreRuntime implements Closeable {
     }
 
     private long requireHandle() {
-        if (handle == 0) {
+        long current = handle;
+        if (current == 0) {
             throw new ReaderCoreException("ReaderCore runtime is closed");
         }
-        return handle;
+        return current;
     }
 
     private static byte[] utf8(String value) {
