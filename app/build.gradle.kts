@@ -77,6 +77,43 @@ kotlin {
     jvmToolchain(17)
 }
 
+val syncReaderFonts by tasks.registering {
+    val fontDestDir = layout.projectDirectory.dir("src/main/res/font")
+    val explicitUiDir = providers.environmentVariable("READER_UI_DIR").orNull
+    val repoRootDir = rootProject.projectDir
+    doLast {
+        val uiRoot = if (!explicitUiDir.isNullOrBlank()) {
+            file(explicitUiDir)
+        } else {
+            repoRootDir.parentFile?.let { file("${it.absolutePath}/Reader-UI") }
+        }
+        val mappings = mapOf(
+            "reader_sans.otf" to "NotoSansSC-VF.otf",
+            "reader_serif_regular.ttf" to "NotoSerifSC-Regular.ttf",
+            "reader_serif_bold.ttf" to "NotoSerifSC-Bold.ttf",
+        )
+        val destDir = fontDestDir.asFile
+        destDir.mkdirs()
+        for ((destName, sourceName) in mappings) {
+            val destFile = file("${destDir.absolutePath}/$destName")
+            val sourceFile = uiRoot?.let { file("${it.absolutePath}/fonts/$sourceName") }
+            if (sourceFile != null && sourceFile.isFile) {
+                if (!destFile.isFile || destFile.length() != sourceFile.length()) {
+                    sourceFile.copyTo(destFile, overwrite = true)
+                }
+            } else if (!destFile.isFile) {
+                throw GradleException(
+                    "Missing synced font res/font/$destName. Set READER_UI_DIR or place Reader-UI as a sibling directory and run: node ../Reader-UI/scripts/sync-fonts.mjs --write --target android",
+                )
+            }
+        }
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(syncReaderFonts)
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.12.01")
     implementation(composeBom)

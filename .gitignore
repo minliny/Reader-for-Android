@@ -56,6 +56,9 @@ SKILL.md
 .build/
 .artifacts/
 app/src/core/jniLibs/
+app/src/main/res/font/reader_sans.otf
+app/src/main/res/font/reader_serif_regular.ttf
+app/src/main/res/font/reader_serif_bold.ttf
 **/__pycache__/
 *.pyc
 *.jks
