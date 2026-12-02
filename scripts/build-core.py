@@ -27,6 +27,19 @@ def cargo_target_directory():
     return path.resolve()
 
 
+def configure_sccache(env):
+    if env.get("CARGO_INCREMENTAL") != "0" or env.get("READER_DISABLE_SCCACHE") == "1" or env.get("RUSTC_WRAPPER"):
+        return env
+    sccache_bin = shutil.which("sccache")
+    if not sccache_bin:
+        return env
+    probe = subprocess.run([sccache_bin, env.get("RUSTC", "rustc"), "-vV"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+    if probe.returncode == 0:
+        env["RUSTC_WRAPPER"] = sccache_bin
+        env.setdefault("SCCACHE_CACHE_SIZE", "10G")
+    return env
+
+
 def dependencies(sdk):
     value = config()
     ndk = sdk / "ndk" / value["ndkVersion"]
@@ -156,6 +169,7 @@ def main():
                    "ANDROID_NDK_HOME": deps["ndk"], "ANDROID_NDK_ROOT": deps["ndk"],
                    "ANDROID_ABIS": "arm64-v8a", "ANDROID_API": "24", "CMAKE": str(wrapper),
                    "CARGO_TARGET_DIR": str(cargo_target_dir), "CARGO_BUILD_JOBS": build_jobs,
+                   "CARGO_INCREMENTAL": os.environ.get("CARGO_INCREMENTAL", "0"),
                    "CARGO_NET_OFFLINE": "true", "CMAKE_BUILD_PARALLEL_LEVEL": build_jobs,
                    "LIBCLANG_PATH": deps["libclangDirectory"],
                    # The canonical script quotes its sysroot paths. cc-rs's
@@ -165,6 +179,7 @@ def main():
                    "ANDROID_JNI_BUILD_ROOT": str(jni_root),
                    "READER_CORE_BUILD_IDENTITY_OUTPUT": str(run / "native-identity.json"),
                    "READER_CORE_BUILD_INPUT_SNAPSHOT": str(run / "inputs.json")}
+            configure_sccache(env)
             command = [deps["tools"]["nice"], "-n", "15", deps["tools"]["node"],
                        str(ROOT / "scripts/build-lease.mjs"), "--module",
                        str(source / "scripts/lib/build-resource-lock.mjs"), "--", deps["tools"]["bash"],
