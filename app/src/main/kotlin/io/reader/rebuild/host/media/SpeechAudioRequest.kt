@@ -44,7 +44,7 @@ internal class SpeechAudioRequest(
             it.startsWith("charset=", ignoreCase = true)
         }?.substringAfter('=')?.trim('"', '\'')
         val response = fetch(M2HostHttpRequest(url = plan.url, method = plan.method, headers = JsonObject(headers),
-            body = plan.body, charset = charset, followRedirects = false,
+            body = plan.body?.let(::JsonPrimitive), charset = charset, followRedirects = false,
             timeoutMs = 15_000, usePlatformCookieJar = false, responseAsset = true))
         require(response.status?.let { it in 200L..299L } == true &&
             response.finalUrl?.let { URI(it).scheme.equals("https", ignoreCase = true) } == true) {

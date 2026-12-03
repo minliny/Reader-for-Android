@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,6 +33,8 @@ import io.reader.rebuild.design.BookCover
 import io.reader.rebuild.design.LocalReaderColors
 import io.reader.rebuild.design.PageState
 import io.reader.rebuild.design.ReaderAction
+import io.reader.rebuild.design.ReaderButton
+import io.reader.rebuild.design.ReaderCard
 import io.reader.rebuild.design.ReaderPageState
 import io.reader.rebuild.design.ReaderTaskProgress
 import io.reader.rebuild.design.ReaderTaskProgressState
@@ -90,9 +90,8 @@ internal fun DownloadContent(
     var toggled by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = Metrics.screenInset.dp).testTag("download.page")) {
         item("summary") {
-            Surface(Modifier.padding(bottom = Metrics.spaceSmall.dp),
-                color = colors.elevated, shape = RoundedCornerShape(Metrics.cardRadius.dp)) {
-                Row(Modifier.fillMaxWidth().padding(Metrics.cardPadding.dp), verticalAlignment = Alignment.CenterVertically) {
+            ReaderCard(Modifier.padding(bottom = Metrics.spaceSmall.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("正文缓存", color = colors.primaryText, style = readerTextStyle(Metrics.downloadSectionLabel))
                         summary?.let { Text(it, color = colors.secondaryText, style = readerTextStyle(Metrics.downloadMetadata)) }
@@ -132,7 +131,7 @@ private fun DownloadBookCard(
     onPrepare: (DownloadRow) -> Unit,
 ) {
     val colors = LocalReaderColors.current
-    Surface(color = colors.surface, shape = RoundedCornerShape(Metrics.cardRadius.dp)) {
+    ReaderCard(padding = 0.dp) {
         Column(Modifier.fillMaxWidth().padding(Metrics.cardPadding.dp),
             verticalArrangement = Arrangement.spacedBy(Metrics.spaceExtraSmall.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Metrics.spaceSmall.dp)) {
@@ -162,9 +161,11 @@ private fun DownloadBookCard(
                     (status.missingCount + status.queuedCount).asCount()))
             }
             if (row.startRange != null) {
-                Button({ onStart(row) }, modifier = Modifier.testTag("download.start")) {
-                    Text("开始下载", style = readerTextStyle(Metrics.downloadControl))
-                }
+                ReaderButton(
+                    title = "开始下载",
+                    modifier = Modifier.testTag("download.start"),
+                    onClick = { onStart(row) },
+                )
             } else if (row.status?.tocAvailable != true && !row.recovering) {
                 TextButton(onClick = { onPrepare(row) }) {
                     Text("读取目录", style = readerTextStyle(Metrics.downloadControl))

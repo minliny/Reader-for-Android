@@ -18,14 +18,39 @@ import kotlinx.coroutines.withContext
 internal class SwitchUnresolved(val query: M2SourceSwitchTransactionQueryParams, cause: Throwable) :
     IllegalStateException("The original source switch requires verification", cause)
 
-internal class SourceSwitchCoordinator(private val reader: OnlineReadingCoordinator) {
+internal data class SourceSwitchRecoveryReport(
+    val pendingBefore: List<String>,
+    val recovered: List<String>,
+)
+
+internal fun interface SourceSwitchProbe {
+    fun afterCommit(evidence: M2SourceSwitchTransactionQueryParams)
+}
+
+internal class SourceSwitchCoordinator(
+    private val reader: OnlineReadingCoordinator,
+    private val probe: SourceSwitchProbe = SourceSwitchProbe {},
+) {
     private val core get() = reader.core
     private val transitions = Mutex()
 
     suspend fun candidates(params: M2ChangeBookSourceParams) = core.call(ReaderM2.changeBookSource, params)
     suspend fun query(params: M2SourceSwitchTransactionQueryParams) = core.call(ReaderM2.sourceSwitchTransactionQuery, params)
     suspend fun pending() = core.call(ReaderM2.sourceSwitchPendingList, M2EmptyParams())
-    suspend fun recover() = core.call(ReaderM2.sourceSwitchRecover, M2EmptyParams())
+
+    /**
+     * Pending transactions are rolled back before the reader is exposed.
+     * Finalized and already-rolled-back transactions are immutable facts and
+     * stay available through exact transaction query.
+     */
+    suspend fun recover(): SourceSwitchRecoveryReport = transitions.withLock {
+        val pending = pending().pending.map { it.transactionId }
+        val recovered = core.call(ReaderM2.sourceSwitchRecover, M2EmptyParams()).recovered.map { it.transactionId }
+        check(core.call(ReaderM2.sourceSwitchPendingList, M2EmptyParams()).pending.isEmpty()) {
+            "Source switch recovery left a pending transaction"
+        }
+        SourceSwitchRecoveryReport(pending, recovered)
+    }
 
     suspend fun switch(current: OnlineChapter, draft: M2SourceSwitchCommitParams, scalar: Long = current.scalar):
         OnlineChapter = transitions.withLock {
@@ -45,6 +70,7 @@ internal class SourceSwitchCoordinator(private val reader: OnlineReadingCoordina
             }
             check(commit.phase == M2SourceSwitchTransactionPhase.PENDING && commit.transactionId == id &&
                 commit.book.sourceId == draft.target.sourceId && commit.book.bookId == draft.target.bookId)
+            probe.afterCommit(evidence)
             val target = try {
                 val catalog = checkNotNull(reader.cachedDirectory(OnlineBookKey(commit.book.sourceId, commit.book.bookId)))
                 val open = reader.open(catalog, commit.matchedChapter.order)

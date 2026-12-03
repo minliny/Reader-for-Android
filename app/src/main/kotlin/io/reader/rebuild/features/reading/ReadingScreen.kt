@@ -31,6 +31,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -136,6 +139,9 @@ internal fun ReadingScreen(
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
+    if (speech != null) DisposableEffect(speech, journey) {
+        onDispose { ownerScope.launch { speech.retire() } }
+    }
 
     fun exit() {
         if (leaving) return
@@ -163,6 +169,7 @@ internal fun ReadingScreen(
         it.collect()
         when {
             sheet != null -> sheet = null
+            speechPanel -> speechPanel = false
             controls -> controls = false
             else -> exit()
         }
@@ -267,18 +274,23 @@ internal fun ReadingScreen(
                     Modifier.align(Alignment.Center), onRetry = { if (it == generation) open(requestedIndex) },
                 ) else key(generation) {
                     val expected = generation
-                    ReadingSurfaceContent(readingChapter.copy(initialScalar = scalar), appearance, fallback,
-                        onPosition = { if (generation == expected && it in 0 until readingChapter.scalarCount) scalar = it },
-                        onReady = { mounted ->
-                            if (generation == expected) { surface = mounted; ready = mounted != null }
-                        },
-                        onTap = { controls = !controls; if (!controls) expanded = false },
-                        onBoundary = ::adjacent,
-                        onFallback = { if (generation == expected) {
-                            fallback = true
-                            message("fallback", "电子书版式无法显示，已保留位置并切换正文")
-                        } },
-                    )
+                    Box(Modifier.fillMaxSize().testTag("reading.page").semantics {
+                        contentDescription = if (ready) "阅读页已载入：${readingChapter.book.title}"
+                        else "阅读页正在加载：${readingChapter.book.title}"
+                    }) {
+                        ReadingSurfaceContent(readingChapter.copy(initialScalar = scalar), appearance, fallback,
+                            onPosition = { if (generation == expected && it in 0 until readingChapter.scalarCount) scalar = it },
+                            onReady = { mounted ->
+                                if (generation == expected) { surface = mounted; ready = mounted != null }
+                            },
+                            onTap = { controls = !controls; if (!controls) expanded = false },
+                            onBoundary = ::adjacent,
+                            onFallback = { if (generation == expected) {
+                                fallback = true
+                                message("fallback", "电子书版式无法显示，已保留位置并切换正文")
+                            } },
+                        )
+                    }
                 }
                 if (readingChapter != null && controls) Box(Modifier.align(Alignment.BottomCenter)) {
                     val chapterPos = directory.indexOfFirst { it.index == readingChapter.index }
@@ -295,7 +307,7 @@ internal fun ReadingScreen(
                 }
                 if (speechPanel && readingChapter != null && speech != null) {
                     Box(Modifier.align(Alignment.BottomCenter)) {
-                        SpeechReadingControls(readingChapter, speech)
+                        SpeechReadingControls(readingChapter, speech, onClose = { speechPanel = false })
                     }
                 }
             }
@@ -345,7 +357,12 @@ private fun PaperStatusBar(appearance: ReadingAppearance, keepAwake: Boolean) {
     }
     DisposableEffect(window, appearance.paper.id, defaults) {
         val insetsController = WindowCompat.getInsetsController(window, window.decorView)
-        insetsController.isAppearanceLightStatusBars = Color(appearance.paper.statusForeground.toInt()).luminance() < .45f
-        onDispose { insetsController.isAppearanceLightStatusBars = !defaults }
+        val useDarkSystemBarIcons = Color(appearance.paper.statusForeground.toInt()).luminance() < .45f
+        insetsController.isAppearanceLightStatusBars = useDarkSystemBarIcons
+        insetsController.isAppearanceLightNavigationBars = useDarkSystemBarIcons
+        onDispose {
+            insetsController.isAppearanceLightStatusBars = !defaults
+            insetsController.isAppearanceLightNavigationBars = !defaults
+        }
     }
 }

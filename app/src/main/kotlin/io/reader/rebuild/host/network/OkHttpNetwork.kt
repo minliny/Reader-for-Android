@@ -142,7 +142,9 @@ internal class OkHttpNetwork {
         val verb = (model.method ?: "GET").uppercase()
         val demandBody = verb in setOf("POST", "PUT", "PATCH", "PROPPATCH", "REPORT")
         val charset = model.charset ?: "UTF-8"
-        val body = model.body?.takeIf { it.isNotEmpty() || demandBody }
+        val body = model.body?.let { value ->
+            if (value is kotlinx.serialization.json.JsonPrimitive && value.isString) value.content else value.toString()
+        }?.takeIf { it.isNotEmpty() || demandBody }
         val bytes = body?.let {
             try {
                 ReaderCoreRuntime.encodeText(it, charset, HTTP_BYTES)

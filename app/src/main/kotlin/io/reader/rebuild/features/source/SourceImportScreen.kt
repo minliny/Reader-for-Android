@@ -70,14 +70,14 @@ internal fun SourceImportScreen(
     var url by remember { mutableStateOf("") }
     var file by remember { mutableStateOf<AuthorizedDocument?>(null) }
     var selection by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var preview by remember { mutableStateOf<List<SourceImportPreview>?>(null) }
+    var preflight by remember { mutableStateOf<SourceImportPreflight?>(null) }
     var submitting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmationGeneration by remember { mutableLongStateOf(0L) }
     var confirm by remember { mutableStateOf<ReaderConfirmationState?>(null) }
     var submitted by remember { mutableStateOf(false) }
     val showingResults = submitted || batch.running || batch.pendingOperationId != null
-    val current = preview
+    val current = preflight
     SourceConfirmationVisibility(confirm != null, onConfirmationVisibility)
 
     fun prepare() {
@@ -87,12 +87,13 @@ internal fun SourceImportScreen(
         scope.launch {
             try {
                 val candidates = when (mode) {
-                    SourceInput.TEXT -> coordinator.previewImport(document)
-                    SourceInput.FILE -> coordinator.previewImport(requireNotNull(file).readRuleDocument())
-                    SourceInput.URL -> coordinator.previewImportUrl(url.trim())
+                    SourceInput.TEXT -> coordinator.preflightImport(document)
+                    SourceInput.FILE -> coordinator.preflightImport(requireNotNull(file).readRuleDocument())
+                    SourceInput.URL -> coordinator.preflightImportUrl(url.trim())
                 }
-                selection = candidates.filter { it.existing == null }.map { requireNotNull(it.input.sourceId) }.toSet()
-                preview = candidates
+                selection = candidates.accepted.filter { it.existing == null }
+                    .map { requireNotNull(it.input.sourceId) }.toSet()
+                preflight = candidates
             } catch (failure: CancellationException) {
                 throw failure
             } catch (_: Exception) {
@@ -175,10 +176,13 @@ internal fun SourceImportScreen(
                 }
             } else {
                 item {
-                    Text("可导入 ${current.count { it.existing == null }} 条 · 已存在 ${current.count { it.existing != null }} 条",
+                    Text(
+                        "可导入 ${current.accepted.count { it.existing == null }} 条 · " +
+                            "已存在 ${current.accepted.count { it.existing != null }} 条 · " +
+                            "已拒绝 ${current.rejected.size} 条",
                         style = readerTextStyle(Metrics.rowDetail), color = colors.secondaryText)
                 }
-                items(current, key = { requireNotNull(it.input.sourceId) }) { entry ->
+                items(current.accepted, key = { requireNotNull(it.input.sourceId) }) { entry ->
                     val id = requireNotNull(entry.input.sourceId)
                     val input = entry.input.bookSource
                     SourceCard {
@@ -197,9 +201,21 @@ internal fun SourceImportScreen(
                         }
                     }
                 }
+                if (current.rejected.isNotEmpty()) item {
+                    Text("未导入项", style = readerTextStyle(Metrics.rowLabel), color = colors.primaryText)
+                }
+                items(current.rejected, key = { "rejected-${it.index}" }) { rejection ->
+                    SourceCard {
+                        Text(
+                            rejection.name ?: rejection.sourceId ?: "第 ${rejection.index + 1} 项",
+                            style = readerTextStyle(Metrics.sourceRowTitle), color = colors.primaryText,
+                        )
+                        Text(rejection.reason, style = readerTextStyle(Metrics.rowDetail), color = colors.danger)
+                    }
+                }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(Metrics.spaceExtraSmall.dp)) {
-                        SourceTextAction("返回输入", { preview = null })
+                        SourceTextAction("返回输入", { preflight = null })
                         Button(
                             onClick = {
                                 confirm = ReaderConfirmationState("确认导入书源？",
@@ -214,10 +230,10 @@ internal fun SourceImportScreen(
         }
     }
     ReaderConfirmation(confirm, ownerForeground = true, onDismiss = { confirm = null }, onConfirm = {
-        val selected = current.orEmpty().filter { it.input.sourceId in selection && it.existing == null }
+        val selected = current?.accepted.orEmpty().filter { it.input.sourceId in selection && it.existing == null }
         if (selected.isNotEmpty() && coordinator.beginImport(selected) != null) {
             submitted = true
-            preview = null
+            preflight = null
             selection = emptySet()
             document = ""
             file = null

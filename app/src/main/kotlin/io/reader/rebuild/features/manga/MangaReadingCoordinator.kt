@@ -32,7 +32,12 @@ internal class MangaReadingCoordinator(
     private val projection = MutableStateFlow<M3MangaPreparedEntry?>(null)
     val entry = projection.asStateFlow()
 
-    suspend fun open(sourceId: String, bookId: String, chapterIndex: Long? = null): M3MangaPreparedEntry = lock.withLock {
+    suspend fun open(
+        sourceId: String,
+        bookId: String,
+        chapterIndex: Long? = null,
+        preparationRevision: Long? = null,
+    ): M3MangaPreparedEntry = lock.withLock {
         require(sourceId.isNotEmpty() && bookId.isNotEmpty() && (chapterIndex == null || chapterIndex >= 0))
         retireLocked()
         val request = M3MangaEntryGetParams(sourceId = sourceId, bookId = bookId, chapterIndex = chapterIndex)
@@ -47,6 +52,7 @@ internal class MangaReadingCoordinator(
                     .single { it.url == location.chapter.chapterId }.index
             core.call(ReaderM3.mangaChapterGet, M3MangaChapterGetParams(
                 sourceId = sourceId, bookId = bookId, chapterIndex = index,
+                preparationRevision = preparationRevision,
             ))
             checkNotNull(core.call(ReaderM3.mangaEntryGet, request.copy(chapterIndex = index)).entry)
         }

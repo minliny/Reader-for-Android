@@ -67,6 +67,7 @@ internal class ReadingJourney(
     private val local: ReadingSessionCoordinator,
     private val online: OnlineReadingCoordinator,
     private val switching: SourceSwitchCoordinator,
+    private val bookmarkOperations: BookmarkOperationCoordinator? = null,
 ) {
     private val gate = Mutex()
     private var current: ReaderChapter? = null
@@ -237,16 +238,19 @@ internal class ReadingJourney(
     suspend fun bookmark(chapter: ReaderChapter, scalar: Long) {
         val map = TextScalarMap(chapter.text)
         val snippet = map.substring(scalar, (scalar + 36).coerceAtMost(map.chapterEnd)).orEmpty()
-        val stored = core.call(ReaderM1.bookmarkCreate, BookmarkCreateParams(
+        val params = BookmarkCreateParams(
             bookName = chapter.book.title, bookAuthor = chapter.book.author.orEmpty(),
             chapterIndex = chapter.index, chapterPos = scalar, chapterName = chapter.title, bookText = snippet,
             content = snippet, positionScope = chapter.positionScope,
-        )).bookmark
+        )
+        val stored = bookmarkOperations?.create(params)?.bookmark
+            ?: core.call(ReaderM1.bookmarkCreate, params).bookmark
         check(stored.positionScope == chapter.positionScope && stored.chapterPos == scalar)
     }
 
     suspend fun deleteBookmark(bookmark: BookmarkData) {
-        val receipt = core.call(ReaderM1.bookmarkDelete, BookmarkDeleteParams(bookmark.time))
+        val params = BookmarkDeleteParams(bookmark.time)
+        val receipt = bookmarkOperations?.delete(params) ?: core.call(ReaderM1.bookmarkDelete, params)
         check(receipt.deleted && receipt.time == bookmark.time)
     }
 

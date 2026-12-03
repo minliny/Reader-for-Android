@@ -26,6 +26,7 @@ import com.reader.core.protocol.M2SourceGroupCatalogData
 import com.reader.core.protocol.M2SourceListEntry
 import com.reader.core.protocol.M2SourceListParams
 import com.reader.core.protocol.M2SourceListParamsCheckReportVersion
+import com.reader.core.protocol.M2SourceCheckRunParamsMode
 import io.reader.rebuild.design.PageState
 import io.reader.rebuild.design.ReaderConfirmation
 import io.reader.rebuild.design.ReaderConfirmationState
@@ -44,6 +45,7 @@ private sealed interface SourcePageRoute {
     data object Import : SourcePageRoute
     data object Reports : SourcePageRoute
     data object Subscriptions : SourcePageRoute
+    data object Groups : SourcePageRoute
     data class Edit(val source: M2SourceListEntry) : SourcePageRoute
     data class Check(val ids: Set<String>) : SourcePageRoute
     data class Diagnostic(val sourceId: String, val name: String, val fromReports: Boolean) : SourcePageRoute
@@ -158,13 +160,12 @@ internal fun SourceManagementScreen(
             SourceCatalogAction.Reports -> route = SourcePageRoute.Reports
             SourceCatalogAction.Subscriptions -> route = SourcePageRoute.Subscriptions
             SourceCatalogAction.Batch -> selection = if (selection == null) emptySet() else null
+            SourceCatalogAction.ManageGroups -> route = SourcePageRoute.Groups
             is SourceCatalogAction.Select -> selection = action.ids
             is SourceCatalogAction.Edit -> route = SourcePageRoute.Edit(action.source)
             is SourceCatalogAction.Enable -> mutate {
-                var rejected = 0
-                for (id in action.ids) {
-                    if (coordinator.setEnabled(id, action.enabled) !is M2RulesMutationReceiptSourceUpdate) rejected++
-                }
+                val receipts = coordinator.bulkSetEnabled(action.ids.toList(), action.enabled)
+                val rejected = receipts.count { it !is M2RulesMutationReceiptSourceUpdate }
                 if (rejected == 0) {
                     feedback("source.toggle", if (action.enabled) "已启用所选书源" else "已停用所选书源")
                 } else {
@@ -256,6 +257,7 @@ internal fun SourceManagementScreen(
                     current != null -> SourceCatalogContent(current.entries, current.groups, query,
                         onQuery = { query = it }, groupId = group,
                         onGroup = { group = it; selection = selection?.let { emptySet() } },
+                        onManageGroups = { route = SourcePageRoute.Groups },
                         selection = selection, onAction = ::catalogAction,
                     )
                     failed -> ReaderPageState(PageState.Failure("无法读取书源", revision.toLong()),
@@ -273,12 +275,21 @@ internal fun SourceManagementScreen(
             is SourcePageRoute.Login -> SourceLoginScreen(screen.source, coordinator, ::back) {
                 feedback("source.login.finish", "无法同步此次登录态")
             }
-            is SourcePageRoute.Check -> SourceCheckOptions(screen.ids.size, onBack = ::back) { levels, keyword ->
+            is SourcePageRoute.Check -> SourceCheckOptions(screen.ids.size, onBack = ::back) { levels, keyword, mode ->
                 val targets = current?.entries.orEmpty().filter { it.sourceId in screen.ids }
                 if (targets.isNotEmpty()) {
-                    coordinator.beginCheck(targets, levels, keyword)
+                    coordinator.beginCheck(targets, levels, keyword, mode)
                     route = SourcePageRoute.Reports
                 }
+            }
+            SourcePageRoute.Groups -> SourceGroupScreen(
+                coordinator = coordinator,
+                initial = current?.groups,
+                selectedSourceIds = selection.orEmpty(),
+                onBack = ::back,
+            ) {
+                selection = selection?.let { emptySet() }
+                revision++
             }
             SourcePageRoute.Reports -> SourcePage("批量检测报告", ::back) {
                 val progress = checks.takeIf { it.rows.isNotEmpty() }?.let {

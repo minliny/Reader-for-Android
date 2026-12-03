@@ -1,6 +1,7 @@
 package io.reader.rebuild.features.reading
 
 import com.reader.core.protocol.M3HttpTtsBuildRequestParams
+import com.reader.core.protocol.M3EmptyParams
 import com.reader.core.protocol.M3TtsChapterRef
 import com.reader.core.protocol.M3TtsFailurePolicy
 import com.reader.core.protocol.M3TtsQueueNextParams
@@ -61,7 +62,11 @@ internal data class SpeechHighlight(
 )
 
 /** The chapter owner holds the Core queue and its physical session independently of display panels. */
-internal class SpeechSessionCoordinator(private val core: CoreRuntimeActor, private val physical: SpeechAndMediaHost) {
+internal class SpeechSessionCoordinator(
+    private val core: CoreRuntimeActor,
+    physicalHost: SpeechAndMediaHost,
+) {
+    private val physical = physicalFactoryForTests?.invoke(core) ?: physicalHost
     private data class Session(
         val owner: UUID,
         val chapter: SpeechChapter,
@@ -77,6 +82,7 @@ internal class SpeechSessionCoordinator(private val core: CoreRuntimeActor, priv
     private val current = MutableStateFlow<M3TtsQueueSnapshot?>(null)
     private val word = MutableStateFlow<SpeechHighlight?>(null)
     private val errors = MutableStateFlow<Throwable?>(null)
+    private val rate = MutableStateFlow<Long?>(null)
     private var desired: UUID? = null
     private var session: Session? = null
     private var slice: Slice? = null
@@ -86,6 +92,11 @@ internal class SpeechSessionCoordinator(private val core: CoreRuntimeActor, priv
     val snapshot = current.asStateFlow()
     val highlight = word.asStateFlow()
     val failure = errors.asStateFlow()
+    val ratePercent = rate.asStateFlow()
+
+    suspend fun httpEngineId(): Long? = withContext(Dispatchers.Main.immediate) {
+        core.call(ReaderM3.httpTtsList, M3EmptyParams()).items.firstOrNull()?.id
+    }
 
     suspend fun start(chapter: SpeechChapter, title: String, scalar: Long,
                       engine: ReaderSpeechEngine = ReaderSpeechEngine.System(), ratePercent: Long = 100) =
@@ -111,12 +122,15 @@ internal class SpeechSessionCoordinator(private val core: CoreRuntimeActor, priv
                 try {
                     checkDesired(owner)
                     current.value = result
+                    rate.value = ratePercent
                     physical.begin(owner, title, plan.chapter.chapterTitle, ratePercent) { action ->
                         scope.launch { guarded(owner) { control(owner, action) } }
                     }
                     checkDesired(owner)
                     if (ratePercent != 100L) {
-                        current.value = core.call(ReaderM3.ttsQueueSetRate, M3TtsQueueSetRateParams(plan.chapter, ratePercent)).snapshot
+                        val reply = core.call(ReaderM3.ttsQueueSetRate, M3TtsQueueSetRateParams(plan.chapter, ratePercent))
+                        current.value = reply.snapshot
+                        rate.value = reply.rate
                         checkDesired(owner)
                     }
                     playCurrent()
@@ -182,6 +196,7 @@ internal class SpeechSessionCoordinator(private val core: CoreRuntimeActor, priv
                     checkDesired(owner)
                     active.ratePercent = reply.rate
                     current.value = reply.snapshot
+                    rate.value = reply.rate
                     physical.setRate(owner, reply.rate)
                 }
                 SpeechAction.Stop -> Unit
@@ -292,6 +307,7 @@ internal class SpeechSessionCoordinator(private val core: CoreRuntimeActor, priv
         core.call(ReaderM3.ttsQueueStop, M3TtsQueueStopParams(stopping.plan.chapter))
         session = null
         current.value = null
+        rate.value = null
     }
 
     private fun verifyPlan(chapter: SpeechChapter, coordinates: TextScalarMap, plan: M3TtsSlicePlan) {
@@ -310,5 +326,10 @@ internal class SpeechSessionCoordinator(private val core: CoreRuntimeActor, priv
 
     private fun checkDesired(owner: UUID) {
         if (desired != owner) throw CancellationException("Speech owner retired")
+    }
+
+    internal companion object {
+        @Volatile
+        internal var physicalFactoryForTests: ((CoreRuntimeActor) -> SpeechAndMediaHost?)? = null
     }
 }

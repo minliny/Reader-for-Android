@@ -50,6 +50,7 @@ internal sealed interface SourceCatalogAction {
     data object Reports : SourceCatalogAction
     data object Subscriptions : SourceCatalogAction
     data object Batch : SourceCatalogAction
+    data object ManageGroups : SourceCatalogAction
     data class Select(val ids: Set<String>) : SourceCatalogAction
     data class Edit(val source: M2SourceListEntry) : SourceCatalogAction
     data class Enable(val ids: Set<String>, val enabled: Boolean) : SourceCatalogAction
@@ -68,6 +69,7 @@ internal fun SourceCatalogContent(
     onQuery: (String) -> Unit = {},
     groupId: String? = null,
     onGroup: (String?) -> Unit = {},
+    onManageGroups: () -> Unit = {},
     selection: Set<String>? = null,
     onAction: (SourceCatalogAction) -> Unit = {},
 ) {
@@ -96,7 +98,7 @@ internal fun SourceCatalogContent(
                 }
             }
             item {
-                SourceFilters(query, onQuery, groups, groupId, onGroup, selection != null) {
+                SourceFilters(query, onQuery, groups, groupId, onGroup, onManageGroups, selection != null) {
                     onAction(SourceCatalogAction.Batch)
                 }
             }
@@ -139,6 +141,7 @@ private fun SourceFilters(
     groups: M2SourceGroupCatalogData?,
     groupId: String?,
     onGroup: (String?) -> Unit,
+    onManageGroups: () -> Unit,
     selecting: Boolean,
     onSelect: () -> Unit,
 ) {
@@ -167,6 +170,7 @@ private fun SourceFilters(
                 groups?.groups.orEmpty().forEach { group ->
                     SourceMenuItem(group.name) { showGroups = false; onGroup(group.groupId) }
                 }
+                SourceMenuItem("管理分组…") { showGroups = false; onManageGroups() }
             }
         }
         SourceTextAction(if (selecting) "完成" else "批量", onSelect)
@@ -200,6 +204,7 @@ private fun SourceSelection(
                 }
                 SourceMenuItem("启用所选") { action(SourceCatalogAction.Enable(selection, true)) }
                 SourceMenuItem("停用所选") { action(SourceCatalogAction.Enable(selection, false)) }
+                SourceMenuItem("管理分组与移动") { action(SourceCatalogAction.ManageGroups) }
                 SourceMenuItem("检测所选") { action(SourceCatalogAction.Check(selection)) }
                 SourceMenuItem("删除所选", destructive = true) { action(SourceCatalogAction.Delete(selection)) }
             }

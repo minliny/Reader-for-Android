@@ -16,6 +16,7 @@ import io.reader.rebuild.design.ReaderConfirmation
 import io.reader.rebuild.design.ReaderConfirmationState
 import io.reader.rebuild.design.ReaderPageState
 import io.reader.rebuild.features.bookshelf.ShelfLibrary
+import io.reader.rebuild.features.manga.MangaReadingCoordinator
 import io.reader.rebuild.features.reading.OnlineReadingCoordinator
 import io.reader.rebuild.core.readerResult
 import kotlinx.coroutines.launch
@@ -25,6 +26,7 @@ internal fun BookDetailScreen(
     input: BookReference,
     shelf: ShelfLibrary,
     online: OnlineReadingCoordinator,
+    manga: MangaReadingCoordinator,
     onRead: (BookReference, Boolean, Boolean) -> Unit,
     onDownload: (BookReference) -> Unit,
     onShelfChanged: () -> Unit,
@@ -61,7 +63,7 @@ internal fun BookDetailScreen(
         onRead = { onRead(book, false, false) }, onDirectory = { onRead(book, true, false) }, onShelf = {
             if (membership) confirmation = ReaderConfirmationState("移出书架", "将《${book.title}》移出书架？", "移出", generation)
             else if (detail != null) scope.launch {
-                readerResult { online.addToShelf(checkNotNull(detail)) }.onSuccess {
+                readerResult { online.addToShelf(checkNotNull(detail), manga) }.onSuccess {
                     inShelf = true
                     onShelfChanged()
                     feedback("shelf-add", "已加入书架")

@@ -31,7 +31,8 @@ internal data class BookReference(
     )
 
     constructor(book: BookshelfEntryData) : this(book.sourceId, book.bookId, book.title, book.author,
-        book.coverUrl, book.intro, book.lastChapter, book.sourceName, book.kind)
+        book.coverUrl, book.intro, book.lastChapter, book.sourceName,
+        book.kind ?: book.contentKind?.wireValue)
 
     constructor(sourceId: String, book: M2BookSearchBookData, sourceName: String?) : this(sourceId,
         book.bookId, book.title, book.author, book.coverUrl, book.intro, book.lastChapter, sourceName, book.kind, book.variables, book.tocUrl)

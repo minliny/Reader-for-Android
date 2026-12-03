@@ -23,6 +23,8 @@ import com.reader.core.protocol.TextReadingProgressGetParams
 import com.reader.core.protocol.TextReadingProgressUpdateParams
 import io.reader.rebuild.core.CoreRuntimeActor
 import io.reader.rebuild.core.PageObservation
+import io.reader.rebuild.features.manga.MangaReadingCoordinator
+import io.reader.rebuild.features.manga.MangaShelfAdmission
 import kotlinx.serialization.json.JsonPrimitive
 
 internal data class OnlineBookKey(val sourceId: String, val bookId: String)
@@ -41,14 +43,19 @@ internal data class OnlineChapter(
 internal class OnlineReadingCoordinator(internal val core: CoreRuntimeActor) {
     suspend fun detail(params: M2BookDetailParams) = core.call(ReaderM2.bookDetail, params).also {
         check(it.sourceId == params.sourceId && it.book.bookId == params.book.bookId &&
-            it.contentKind != M2BookDetailDataContentKind.MANGA && it.contentKind != M2BookDetailDataContentKind.AUDIO)
+            it.contentKind != M2BookDetailDataContentKind.AUDIO)
     }
 
-    suspend fun addToShelf(detail: M2BookDetailData) = core.call(ReaderM1.bookshelfAdd,
-        BookshelfAddParams(detail.sourceId, detail.book.bookId, detail.book.title, detail.book.author.orEmpty(),
-            detail.book.coverUrl, detail.book.intro, detail.book.kind, detail.book.lastChapter)).also {
-        check(it.sourceId == detail.sourceId && it.bookId == detail.book.bookId)
-    }
+    suspend fun addToShelf(detail: M2BookDetailData, manga: MangaReadingCoordinator? = null) =
+        if (detail.contentKind == M2BookDetailDataContentKind.MANGA) {
+            MangaShelfAdmission(core, checkNotNull(manga) {
+                "Manga admission requires the reader's image coordinator"
+            }).add(detail)
+        } else core.call(ReaderM1.bookshelfAdd,
+            BookshelfAddParams(detail.sourceId, detail.book.bookId, detail.book.title, detail.book.author.orEmpty(),
+                detail.book.coverUrl, detail.book.intro, detail.book.kind, detail.book.lastChapter)).also {
+            check(it.sourceId == detail.sourceId && it.bookId == detail.book.bookId)
+        }
 
     suspend fun cachedDirectory(book: OnlineBookKey): OnlineCatalog? {
         val status = core.call(ReaderM2.cacheBookStatus,

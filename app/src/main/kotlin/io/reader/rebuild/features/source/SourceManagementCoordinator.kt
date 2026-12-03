@@ -32,6 +32,7 @@ import com.reader.core.protocol.M2SourceCheckRunParamsMode
 import com.reader.core.protocol.M2SourceCheckRunParamsReportVersion
 import com.reader.core.protocol.M2SourceDeleteParams
 import com.reader.core.protocol.M2SourceGroupCatalogParams
+import com.reader.core.protocol.M2SourceGroupMutateParamsAction
 import com.reader.core.protocol.M2SourceImportParams
 import com.reader.core.protocol.M2SourceListEntry
 import com.reader.core.protocol.M2SourceListParams
@@ -43,6 +44,7 @@ import com.reader.core.protocol.ReaderProtocolJson
 import io.reader.rebuild.core.CoreRuntimeActor
 import io.reader.rebuild.host.network.NetworkAndWebHost
 import io.reader.rebuild.host.network.SourceLoginSession
+import java.net.URI
 import java.util.UUID
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
@@ -60,11 +62,26 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 
 internal data class SourceImportPreview(val input: M2SourceImportParams, val existing: M2SourceListEntry?)
+internal data class SourceImportRejection(
+    val index: Long, val sourceId: String?, val name: String?, val reason: String,
+)
+internal data class SourceImportPreflight(
+    val accepted: List<SourceImportPreview>, val rejected: List<SourceImportRejection>,
+)
 internal data class PendingSourceOperation(val operationId: String, val generation: Long)
 internal class SourceOperationUnresolved(val original: M2RulesMutationApplyParams, cause: Throwable) :
     IllegalStateException("The original source operation requires verification", cause)
+
+internal data class SourceGroupMutationOutcome(
+    val action: M2SourceGroupMutateParamsAction,
+    val groupId: String,
+    val affectedSourceIds: List<String>,
+    val receipts: List<M2RulesMutationReceipt>,
+)
 
 internal class SourceManagementCoordinator(
     private val core: CoreRuntimeActor,
@@ -91,26 +108,66 @@ internal class SourceManagementCoordinator(
     }
 
     suspend fun previewImportUrl(url: String): List<SourceImportPreview> =
-        previewImport(network.fetch(M2HostHttpRequest(url = url, timeoutMs = 15_000)).body)
+        preflightImportUrl(url).accepted
 
-    suspend fun previewImport(document: String): List<SourceImportPreview> = withContext(Dispatchers.Default) {
+    suspend fun preflightImportUrl(url: String): SourceImportPreflight =
+        preflightImport(requireNotNull(network.fetch(M2HostHttpRequest(url = url, timeoutMs = 15_000)).body) {
+            "Book source response has no body"
+        })
+
+    suspend fun previewImport(document: String): List<SourceImportPreview> {
+        val preflight = preflightImport(document)
+        require(preflight.rejected.isEmpty()) {
+            "Rejected ${preflight.rejected.size} source rule(s): ${preflight.rejected.first().reason}"
+        }
+        return preflight.accepted
+    }
+
+    suspend fun preflightImport(document: String): SourceImportPreflight = withContext(Dispatchers.Default) {
         require(document.length <= 8 * 1024 * 1024)
         val parsed = ReaderProtocolJson.parseToJsonElement(document)
-        val records = when (parsed) {
+        val records: List<kotlinx.serialization.json.JsonElement> = when (parsed) {
             is JsonObject -> listOf(parsed)
-            is JsonArray -> parsed.map { requireNotNull(it as? JsonObject) }
+            is JsonArray -> parsed
             else -> error("A source document must contain one or more rule objects")
         }
         require(records.size in 1..10_000)
-        val candidates = records.map { input ->
-            val url = requireNotNull(input.sourceText("bookSourceUrl")?.takeIf(String::isNotBlank))
-            requireNotNull(input.sourceText("bookSourceName")?.takeIf(String::isNotBlank))
-            M2SourceImportParams(sourceId = url, bookSource = input)
-        }
-        require(candidates.distinctBy { it.sourceId }.size == candidates.size)
         val current = list().sources.associateBy { it.sourceId }
-        candidates.map { SourceImportPreview(it, current[it.sourceId]) }
+        val accepted = mutableListOf<SourceImportPreview>()
+        val rejected = mutableListOf<SourceImportRejection>()
+        val seen = mutableSetOf<String>()
+        records.forEachIndexed { index, element ->
+            val input = element as? JsonObject
+            if (input == null) {
+                rejected += SourceImportRejection(index.toLong(), null, null, "规则项不是 JSON 对象")
+                return@forEachIndexed
+            }
+            val url = input.sourceText("bookSourceUrl")?.trim().orEmpty()
+            val name = input.sourceText("bookSourceName")?.trim().orEmpty()
+            val reason = when {
+                url.isEmpty() -> "缺少 bookSourceUrl"
+                name.isEmpty() -> "缺少 bookSourceName"
+                !validImportUrl(url) -> "bookSourceUrl 必须是 http/https 地址"
+                !seen.add(url) -> "bookSourceUrl 重复"
+                else -> null
+            }
+            if (reason != null) {
+                rejected += SourceImportRejection(index.toLong(), url.takeIf(String::isNotEmpty),
+                    name.takeIf(String::isNotEmpty), reason)
+            } else {
+                val params = M2SourceImportParams(sourceId = url, name = name, bookSource = input)
+                accepted += SourceImportPreview(params, current[url])
+            }
+        }
+        SourceImportPreflight(accepted, rejected)
     }
+
+    private fun validImportUrl(value: String): Boolean = runCatching {
+        val base = value.substringBefore('#').trim()
+        val uri = URI(base)
+        uri.scheme?.lowercase() in setOf("http", "https") && !uri.host.isNullOrBlank() &&
+            uri.userInfo == null && base.none(Char::isWhitespace)
+    }.getOrDefault(false)
 
     fun beginImport(previews: List<SourceImportPreview>): Long? {
         require(previews.isNotEmpty() && previews.all { it.existing == null })
@@ -174,14 +231,126 @@ internal class SourceManagementCoordinator(
         return apply(M2RulesMutationSourceDelete(params = M2SourceDeleteParams(sourceIds)))
     }
 
+    suspend fun bulkSetEnabled(sourceIds: List<String>, enabled: Boolean): List<M2RulesMutationReceipt> {
+        require(sourceIds.isNotEmpty() && sourceIds.distinct().size == sourceIds.size)
+        return sourceIds.map { setEnabled(it, enabled) }
+    }
+
+    suspend fun createGroup(
+        name: String,
+        sourceIds: List<String>,
+    ): SourceGroupMutationOutcome {
+        require(sourceIds.isNotEmpty() && sourceIds.distinct().size == sourceIds.size) {
+            "A derived source group requires at least one selected source"
+        }
+        val normalized = requireNotNull(normalizeGroupName(name))
+        val catalog = groups()
+        require(catalog.groups.none { it.name == normalized }) { "A source group with this name already exists" }
+        val receipts = moveToGroupName(sourceIds, normalized)
+        val groupId = requireNotNull(groups().groups.singleOrNull { it.name == normalized }?.groupId)
+        return SourceGroupMutationOutcome(
+            M2SourceGroupMutateParamsAction.CREATE, groupId, sourceIds, receipts,
+        )
+    }
+
+    suspend fun renameGroup(groupId: String, name: String): SourceGroupMutationOutcome {
+        val catalog = groups()
+        val group = requireNotNull(catalog.groups.singleOrNull { it.groupId == groupId }) {
+            "Source group no longer exists"
+        }
+        val normalized = requireNotNull(normalizeGroupName(name))
+        require(catalog.groups.none { it.groupId != groupId && it.name == normalized }) {
+            "A source group with this name already exists"
+        }
+        val sourceIds = catalog.memberships.filter { it.groupId == groupId }.map { it.sourceId }
+        require(sourceIds.isNotEmpty()) { "Derived source groups require at least one member" }
+        val receipts = moveToGroupName(sourceIds, normalized)
+        val updatedGroupId = requireNotNull(groups().groups.singleOrNull { it.name == normalized }?.groupId)
+        return SourceGroupMutationOutcome(
+            M2SourceGroupMutateParamsAction.RENAME,
+            updatedGroupId,
+            sourceIds,
+            receipts,
+        )
+    }
+
+    suspend fun deleteGroup(groupId: String, targetGroupId: String = ""): SourceGroupMutationOutcome {
+        val catalog = groups()
+        require(catalog.groups.any { it.groupId == groupId }) { "Source group no longer exists" }
+        val targetName = if (targetGroupId.isEmpty()) "" else requireNotNull(
+            catalog.groups.singleOrNull { it.groupId == targetGroupId },
+        ) { "Target source group no longer exists" }.name
+        val sourceIds = catalog.memberships.filter { it.groupId == groupId }.map { it.sourceId }
+        require(sourceIds.isNotEmpty()) { "Derived source groups require at least one member" }
+        return SourceGroupMutationOutcome(
+            M2SourceGroupMutateParamsAction.DELETE,
+            groupId,
+            sourceIds,
+            moveToGroupName(sourceIds, targetName),
+        )
+    }
+
+    suspend fun moveSources(sourceIds: List<String>, targetGroupId: String): SourceGroupMutationOutcome {
+        require(sourceIds.isNotEmpty() && sourceIds.distinct().size == sourceIds.size)
+        require(targetGroupId == targetGroupId.trim())
+        val catalog = groups()
+        val targetName = if (targetGroupId.isEmpty()) "" else requireNotNull(
+            catalog.groups.singleOrNull { it.groupId == targetGroupId },
+        ) { "Target source group no longer exists" }.name
+        return SourceGroupMutationOutcome(
+            M2SourceGroupMutateParamsAction.ASSIGN,
+            targetGroupId,
+            sourceIds,
+            moveToGroupName(sourceIds, targetName),
+        )
+    }
+
+    private fun normalizeGroupName(name: String): String? {
+        val value = name.trim()
+        require(value.isEmpty() || value.length <= 32) { "Source group name is too long" }
+        require(value !in setOf("全部分组", "未分组")) { "Source group name is reserved" }
+        return value.takeIf(String::isNotEmpty)
+    }
+
+    private suspend fun moveToGroupName(
+        sourceIds: List<String>,
+        groupName: String,
+    ): List<M2RulesMutationReceipt> {
+        val byId = list().sources.associateBy { it.sourceId }
+        val ordered = sourceIds.map { sourceId ->
+            requireNotNull(byId[sourceId]) { "Source $sourceId no longer exists" }
+        }
+        return ordered.map { source ->
+            val raw = requireNotNull(source.bookSource) { "Source ${source.sourceId} has no editable rule document" }
+            val version = requireNotNull(source.sourceVersion) { "Source ${source.sourceId} has no version" }
+            val updated = if (groupName.isEmpty()) {
+                JsonObject(raw - "bookSourceGroup")
+            } else {
+                buildJsonObject {
+                    raw.forEach { (key, value) -> put(key, value) }
+                    put("bookSourceGroup", JsonPrimitive(groupName))
+                }
+            }
+            apply(M2RulesMutationSourceImport(params = M2SourceImportParams(
+                sourceId = source.sourceId,
+                name = source.name,
+                bookSource = updated,
+                expectedVersion = version,
+            )))
+        }
+    }
+
     suspend fun check(params: M2SourceCheckRunParams) = core.call(ReaderM2.sourceCheckRun, params)
 
     fun beginCheck(
         entries: List<M2SourceListEntry>,
         levels: List<M2SourceCheckRunParamsLevelsItem>,
         keyword: String?,
+        mode: M2SourceCheckRunParamsMode = M2SourceCheckRunParamsMode.SEARCH,
     ): Boolean {
         require(entries.isNotEmpty() && levels.isNotEmpty())
+        val requestKeyword = keyword?.trim()?.takeIf(String::isNotEmpty)
+            ?.takeIf { mode == M2SourceCheckRunParamsMode.SEARCH }
         val previous = checks.value
         if (previous.working || !checks.compareAndSet(previous, SourceCheckBatch(
                 entries.map { SourceReportRow(it.sourceId, it.name, null) }, working = true,
@@ -195,8 +364,8 @@ internal class SourceManagementCoordinator(
                         check(M2SourceCheckRunParams(
                             sourceIds = listOf(entry.sourceId),
                             reportVersion = M2SourceCheckRunParamsReportVersion.V2,
-                            mode = M2SourceCheckRunParamsMode.SEARCH,
-                            keyword = keyword, keywordOverride = keyword?.let { true },
+                            mode = mode,
+                            keyword = requestKeyword, keywordOverride = requestKeyword?.let { true },
                             timeoutMs = 15_000, levels = levels,
                         )).results.single { it.sourceId == entry.sourceId }.report
                     } catch (failure: CancellationException) {
@@ -270,17 +439,23 @@ internal class SourceManagementCoordinator(
     suspend fun previewSubscription(id: Long, remoteDocument: String) =
         core.call(ReaderM2.ruleSubUpdatePreviewV1, M2RuleSubUpdatePreviewParams(id, remoteDocument))
     suspend fun fetchSubscriptionPreview(id: Long, url: String) =
-        previewSubscription(id, network.fetch(M2HostHttpRequest(url = url, timeoutMs = 15_000)).body)
+        previewSubscription(id, requireNotNull(network.fetch(M2HostHttpRequest(url = url, timeoutMs = 15_000)).body) {
+            "Subscription response has no body"
+        })
 
     suspend fun fetchSubscriptionPreview(sub: M2RuleSubData): M2RuleSubUpdatePreviewData {
         require(sub.type == 3L)
+        val subscriptionUrl = requireNotNull(sub.url) { "Subscription URL is required" }
         val head = core.call(ReaderM2.rulesMutationQuery, M2RulesMutationQueryParams()).head
-        val document = network.fetch(M2HostHttpRequest(url = sub.url, timeoutMs = 30_000)).body
+        val document = requireNotNull(network.fetch(M2HostHttpRequest(url = subscriptionUrl, timeoutMs = 30_000)).body) {
+            "Subscription response has no body"
+        }
         val expected = M2RuleSubUpdatePreviewExpected(
             M2RuleSubPutParams(sub.id, sub.name, sub.url, sub.type, sub.customOrder, sub.autoUpdate, sub.update),
             head?.let { M2ReadingOperationBinding(it.operationId, it.sequence, it.payloadFingerprint) },
         )
-        return core.call(ReaderM2.ruleSubUpdatePreviewV1, M2RuleSubUpdatePreviewParams(sub.id, document, expected))
+        return core.call(ReaderM2.ruleSubUpdatePreviewV1,
+            M2RuleSubUpdatePreviewParams(subscriptionId = sub.id, remoteJson = document, expected = expected))
     }
 
     suspend fun confirmSubscription(preview: M2RuleSubUpdatePreviewData, sourceIds: List<String>): M2RulesMutationReceipt {

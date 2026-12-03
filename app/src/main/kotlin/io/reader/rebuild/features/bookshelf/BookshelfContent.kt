@@ -2,7 +2,6 @@ package io.reader.rebuild.features.bookshelf
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,10 +26,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,6 +43,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -59,6 +58,10 @@ import io.reader.rebuild.design.BookCover
 import io.reader.rebuild.design.LocalReaderColors
 import io.reader.rebuild.design.PageState
 import io.reader.rebuild.design.ReaderAction
+import io.reader.rebuild.design.ReaderBookRow
+import io.reader.rebuild.design.ReaderButton
+import io.reader.rebuild.design.ReaderButtonKind
+import io.reader.rebuild.design.ReaderCard
 import io.reader.rebuild.design.ReaderIcon
 import io.reader.rebuild.design.ReaderPageState
 import io.reader.rebuild.design.readerTextStyle
@@ -68,6 +71,7 @@ internal fun BookshelfContent(
     books: List<BookshelfEntryData>,
     onBook: (BookshelfEntryData) -> Unit = {},
     onRemove: (BookshelfEntryData) -> Unit = {},
+    onEditMetadata: (BookshelfEntryData) -> Unit = {},
     side: (@Composable () -> Unit)? = null,
     onImport: () -> Unit = {},
     onSearch: () -> Unit = {},
@@ -81,7 +85,7 @@ internal fun BookshelfContent(
         Row(Modifier.fillMaxSize()) {
             Column(Modifier.width(contentWidth).fillMaxHeight()) {
                 ShelfSection(books, coverMode, { coverMode = it }, narrow, onImport, onSearch, onBook)
-                BookshelfBody(books, wide, coverMode, onBook, onRemove)
+                BookshelfBody(books, wide, coverMode, onBook, onRemove, onEditMetadata)
             }
             if (wide) Box(Modifier.weight(1f).fillMaxHeight()) {
                 side?.invoke() ?: ReaderPageState(PageState.Empty("选择一本书查看详情"))
@@ -183,16 +187,15 @@ private fun ViewModeItem(
 @Composable
 private fun EmptyShelfCard(onImport: () -> Unit, onSearch: () -> Unit) {
     val colors = LocalReaderColors.current
-    Surface(Modifier.fillMaxWidth().padding(top = 14.dp), shape = RoundedCornerShape(Metrics.cardRadius.dp),
-        color = colors.surface, border = BorderStroke(1.dp, colors.outline)) {
-        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+    ReaderCard(Modifier.padding(top = 14.dp)) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             ReaderIcon(ReaderIconRegistry.shelf, "空书架", size = 42.dp, tint = colors.accent)
             Text("书架还是空的", style = readerTextStyle(Metrics.pageTitle), textAlign = TextAlign.Center)
             Text("导入本地书籍或通过搜索加入书架。", color = colors.secondaryText,
                 style = readerTextStyle(Metrics.rowDetail), textAlign = TextAlign.Center)
-            Button(onClick = onImport, Modifier.fillMaxWidth()) { Text("导入本地书籍") }
-            OutlinedButton(onClick = onSearch, Modifier.fillMaxWidth()) { Text("搜索书籍") }
+            ReaderButton("导入本地书籍", fillsWidth = true, onClick = onImport)
+            ReaderButton("搜索书籍", kind = ReaderButtonKind.QUIET, fillsWidth = true, onClick = onSearch)
         }
     }
 }
@@ -201,25 +204,31 @@ private fun EmptyShelfCard(onImport: () -> Unit, onSearch: () -> Unit) {
 private fun ContinueReadingCard(book: BookshelfEntryData, onClick: () -> Unit) {
     val colors = LocalReaderColors.current
     val progress = (book.readProgress ?: 0L).coerceIn(0L, 100L)
-    Surface(Modifier.fillMaxWidth().padding(top = 4.dp).clickable(onClick = onClick), shape = RoundedCornerShape(Metrics.cardRadius.dp),
-        color = colors.surface, border = BorderStroke(1.dp, colors.outline)) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            BookCover(book.coverUrl, Modifier.size(56.dp, 78.dp), Metrics.cardRadius)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(book.title, style = readerTextStyle(Metrics.shelfTitle), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(book.author.ifBlank { "作者未知" }, color = colors.secondaryText, style = readerTextStyle(Metrics.shelfAuthor))
-                Text(book.currentChapterTitle ?: "尚未阅读", color = colors.secondaryText, style = readerTextStyle(Metrics.shelfChapter),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("$progress%", color = colors.accent, style = readerTextStyle(Metrics.shelfProgress))
-            }
-            Button(onClick = onClick, shape = RoundedCornerShape(Metrics.pillRadius.dp)) { Text("继续") }
+    ReaderCard(Modifier.padding(top = 4.dp).clickable(onClick = onClick)) {
+        ReaderBookRow(
+            title = book.title,
+            author = book.author.ifBlank { "作者未知" },
+            progress = progress / 100.0,
+            cover = { BookCover(book.coverUrl, Modifier.fillMaxSize(), Metrics.cardRadius) },
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "${book.currentChapterTitle ?: "尚未阅读"} · $progress%",
+                Modifier.weight(1f),
+                color = colors.secondaryText,
+                style = readerTextStyle(Metrics.shelfChapter),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            ReaderButton("继续", onClick = onClick)
         }
     }
 }
 
 @Composable
 private fun BookshelfBody(books: List<BookshelfEntryData>, wide: Boolean, coverMode: Boolean,
-    onBook: (BookshelfEntryData) -> Unit, onRemove: (BookshelfEntryData) -> Unit) {
+    onBook: (BookshelfEntryData) -> Unit, onRemove: (BookshelfEntryData) -> Unit,
+    onEditMetadata: (BookshelfEntryData) -> Unit) {
     if (books.isEmpty()) return
     // The default remains list mode. The section switcher and grid share the same production data projection.
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = Metrics.screenInset.dp)) {
@@ -233,7 +242,8 @@ private fun BookshelfBody(books: List<BookshelfEntryData>, wide: Boolean, coverM
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Metrics.spaceSmall.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
                 items(books, key = { "list-${it.sourceId}-${it.bookId}" }) { book ->
-                    ShelfBookRow(book, maxWidth < Metrics.narrowBreakpoint.dp, { onBook(book) }, { onRemove(book) })
+                    ShelfBookRow(book, maxWidth < Metrics.narrowBreakpoint.dp, { onBook(book) }, { onRemove(book) },
+                        { onEditMetadata(book) })
                 }
             }
         }
@@ -252,14 +262,16 @@ private fun CoverBookTile(book: BookshelfEntryData, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ShelfBookRow(book: BookshelfEntryData, narrow: Boolean, open: () -> Unit, remove: () -> Unit) {
+private fun ShelfBookRow(book: BookshelfEntryData, narrow: Boolean, open: () -> Unit, remove: () -> Unit,
+    editMetadata: () -> Unit) {
     val colors = LocalReaderColors.current
     val scale = LocalDensity.current.fontScale
     val height = ((Metrics.shelfCoverHeight + 8) * scale.coerceAtLeast(1f)).dp
     val progress = (book.readProgress ?: 0L).coerceIn(0L, 100L)
     var menu by remember { mutableStateOf(false) }
-    Surface(Modifier.fillMaxWidth().clickable(onClick = open), shape = RoundedCornerShape(Metrics.cardRadius.dp),
-        color = colors.surface, contentColor = colors.primaryText, border = BorderStroke(1.dp, colors.outline)) {
+    ReaderCard(Modifier.clickable(onClick = open).semantics {
+        contentDescription = "书架书籍：${book.title}"
+    }, padding = 0.dp) {
         Row(Modifier.padding(Metrics.shelfCardPadding.dp).height(height), horizontalArrangement = Arrangement.spacedBy(Metrics.shelfListColumnSpacing.dp)) {
             BookCover(book.coverUrl, Modifier.width(Metrics.shelfCoverWidth.dp).fillMaxHeight())
             Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -283,6 +295,7 @@ private fun ShelfBookRow(book: BookshelfEntryData, narrow: Boolean, open: () -> 
                         shape = RoundedCornerShape(Metrics.inputRadius.dp), color = colors.surface) {
                         Column(Modifier.padding(4.dp)) {
                             Text("查看详情", Modifier.clickable { menu = false; open() }.padding(12.dp), style = readerTextStyle(Metrics.rowLabel))
+                            Text("编辑信息", Modifier.clickable { menu = false; editMetadata() }.padding(12.dp), style = readerTextStyle(Metrics.rowLabel))
                             Text("移出书架", Modifier.clickable { menu = false; remove() }.padding(12.dp), style = readerTextStyle(Metrics.rowLabel))
                         }
                     }

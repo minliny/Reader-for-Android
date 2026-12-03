@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,6 +41,7 @@ import com.reader.core.theme.ReaderPaperThemes
 import io.reader.rebuild.design.LocalReaderColors
 import io.reader.rebuild.design.ReaderAction
 import io.reader.rebuild.design.ReaderIcon
+import io.reader.rebuild.design.ReaderUILocalMetrics
 import io.reader.rebuild.design.readerTextStyle
 
 private enum class ControlModule { PAGE, SPEECH, APPEARANCE, SETTINGS }
@@ -70,7 +72,8 @@ internal fun ReadingControlsContent(
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Surface(Modifier.weight(1f), color = colors.panel, contentColor = colors.primaryText,
-                shadowElevation = 8.dp, shape = RoundedCornerShape(26.dp), border = BorderStroke(1.dp, colors.outline)) {
+                shadowElevation = 8.dp, shape = RoundedCornerShape(ReaderUILocalMetrics.readingControlIslandRadius.dp),
+                border = BorderStroke(1.dp, colors.outline)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ControlHeader(title, chapter, expanded, onBack, onExpand, onSwitch)
                     if (expanded) {
@@ -105,7 +108,10 @@ private fun ControlHeader(title: String, chapter: String, expanded: Boolean, onB
         }
         ReaderAction(ReaderIconRegistry.more, "阅读更多", {})
         ReaderAction(ReaderIconRegistry.sourceSwitch, "换源", onSwitch ?: {}, enabled = onSwitch != null)
-        TextButton(onExpand) { Text(if (expanded) "收起" else "展开") }
+        TextButton(onExpand, Modifier.testTag("reading.controls.expand")
+            .semantics { contentDescription = if (expanded) "收起阅读控制" else "展开阅读控制" }) {
+            Text(if (expanded) "收起" else "展开")
+        }
     }
 }
 
@@ -118,7 +124,8 @@ private fun QuickHome(onDirectory: () -> Unit, onSwitch: (() -> Unit)?, onBookma
         QuickAction(ReaderIconRegistry.search, "搜索", {})
         QuickAction(ReaderIconRegistry.sourceSwitch, "换源", onSwitch ?: {}, enabled = onSwitch != null)
     }
-    Surface(Modifier.fillMaxWidth(), color = LocalReaderColors.current.surface, shape = RoundedCornerShape(16.dp),
+    Surface(Modifier.fillMaxWidth(), color = LocalReaderColors.current.surface,
+        shape = RoundedCornerShape(ReaderUILocalMetrics.readingQuickCardRadius.dp),
         border = BorderStroke(1.dp, LocalReaderColors.current.outline)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -150,7 +157,8 @@ private fun QuickAction(icon: com.reader.core.theme.ReaderIconMapping, label: St
     enabled: Boolean = true) {
     val colors = LocalReaderColors.current
     Surface(Modifier.fillMaxWidth(.333f).clickable(enabled, onClick = onClick), color = colors.surface,
-        shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, colors.outline)) {
+        shape = RoundedCornerShape(ReaderUILocalMetrics.readingQuickActionRadius.dp),
+        border = BorderStroke(1.dp, colors.outline)) {
         Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
             ReaderIcon(icon, label, tint = if (enabled) colors.accent else colors.secondaryText)
             Text(label, color = if (enabled) colors.primaryText else colors.secondaryText,
@@ -168,7 +176,9 @@ private fun ControlModuleNavigation(selected: ControlModule, onSelect: (ControlM
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
         items.forEach { (key, pair) ->
             val colors = LocalReaderColors.current
-            Column(Modifier.clickable(onClick = { onSelect(key) }).padding(horizontal = 8.dp),
+            Column(Modifier.testTag("reading.controls.${key.name.lowercase()}")
+                .semantics { contentDescription = "阅读控制：${pair.second}" }
+                .clickable(onClick = { onSelect(key) }).padding(horizontal = 8.dp),
                 horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
                 Surface(Modifier.size(34.dp), shape = CircleShape,
                     color = if (selected == key) colors.accentFill else colors.field) {
@@ -203,11 +213,15 @@ private fun FullPageControls(appearance: ReadingAppearance, onAppearance: (Readi
 private fun AppearanceModule(appearance: ReadingAppearance, onAppearance: (ReadingAppearance) -> Unit) {
     val colors = LocalReaderColors.current
     Text("主题库", style = readerTextStyle(Metrics.sectionHeading))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        ReaderPaperThemes.all.take(4).forEach { paper ->
-            Surface(Modifier.weight(1f).height(42.dp).clickable { onAppearance(appearance.copy(paperId = paper.id)) },
-                color = Color(paper.swatch.toInt()), shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(if (paper.id == appearance.paper.id) 2.dp else 1.dp, colors.outline)) {}
+    ReaderPaperThemes.all.chunked(4).forEach { row ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            row.forEach { paper ->
+                Surface(Modifier.weight(1f).height(42.dp).clickable { onAppearance(appearance.copy(paperId = paper.id)) },
+                    color = Color(paper.swatch.toInt()),
+                    shape = RoundedCornerShape(ReaderUILocalMetrics.readingPaperSwatchRadius.dp),
+                    border = BorderStroke(if (paper.id == appearance.paper.id) 2.dp else 1.dp, colors.outline)) {}
+            }
+            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
     Text("排版库", style = readerTextStyle(Metrics.sectionHeading))
@@ -230,14 +244,17 @@ private fun SettingsModule(appearance: ReadingAppearance, onAppearance: (Reading
 private fun SpeechModuleHint(onSpeech: (() -> Unit)?) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("朗读", style = readerTextStyle(Metrics.sectionHeading))
-        Button(onClick = onSpeech ?: {}, enabled = onSpeech != null) { Text("打开朗读面板") }
+        Button(onClick = onSpeech ?: {}, enabled = onSpeech != null,
+            modifier = Modifier.testTag("reading.controls.openSpeech")
+                .semantics { contentDescription = "打开朗读面板" }) { Text("打开朗读面板") }
     }
 }
 
 @Composable
 private fun BrightnessRail(value: Float, onValue: (Float) -> Unit) {
     val colors = LocalReaderColors.current
-    Surface(Modifier.width(42.dp), color = colors.panel, shape = RoundedCornerShape(22.dp),
+    Surface(Modifier.width(42.dp), color = colors.panel,
+        shape = RoundedCornerShape(ReaderUILocalMetrics.readingBrightnessRailRadius.dp),
         border = BorderStroke(1.dp, colors.outline)) {
         Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
             Text("☀", color = colors.accent)
