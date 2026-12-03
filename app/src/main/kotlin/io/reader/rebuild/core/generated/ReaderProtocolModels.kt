@@ -1,20 +1,21 @@
 // GENERATED FILE — DO NOT EDIT.
 // Generator: scripts/generate-protocol-bindings.mjs
 // Inputs and SHA-256 fingerprints:
-//   protocol/reader-command.schema.json  0ba9a587929fe7612886bc54fd463ba1cea382cf9cb0a979b37e96c0cd7fbad0
-//   protocol/reader-event.schema.json  e0a79f46acfa62370dcc48311c03636e3b034c8e9207e6d176450bf65f45c695
+//   protocol/reader-command.schema.json  c20114fc57fd7124f08211fe83a4e749d65bebae106fc6ab5c472bdfa8630f95
+//   protocol/reader-event.schema.json  16e282f668fad668a2dcbea3dd2246af109ebef6241115bbecbc73dbdaa384db
 //   protocol/reader-runtime-config.schema.json  7f80c3a548f71ab2b5d4415af83579f03c725cb0bec0fc72a1e7dc6e91368afa
-//   protocol/reader-m2-bindings.schema.json  ec399b07871736546c2d0277ee9f9dda42b98229b978624c705e9b783b907716
-//   protocol/reader-m2-host.schema.json  bc2232be1379902bdb1b56313f301e1f23454c3d7f67980b5e7b8028d48ad8b5
+//   protocol/reader-m2-bindings.schema.json  ad799ac3aa564af6cb837b58203882b9ca948fc3b44282487dd1e9098a34fa16
+//   protocol/reader-m2-host.schema.json  f74615cd4fa59a1d5b284f36cc958fa05c55432e9d9d773a1540c2114de4ea98
 //   protocol/reader-m2-sources.schema.json  9c18d4b3f6f9d69fa1bfbc2652afca6d247b1f4660dce8a9afc766d041786e60
 //   protocol/reader-m2-source-receipts.schema.json  ec7eb3696e653992272bd7cbf8117fa525704a73ec384e2183dbec716aa786cc
 //   protocol/reader-m2-search.schema.json  64f69b9b22522f5af679db85e0510f7779cffcfddbd294b7c52408bde5accd81
 //   protocol/reader-m2-download.schema.json  ad1dcd655280eff33ad53c099fa5a8d4a670e76306f0472243465408cf108554
-//   protocol/reader-m2-reading.schema.json  8add0b72bea24ee8aa696684b219f1a931ab869691154ee80e601fb5c675650c
+//   protocol/reader-m2-reading.schema.json  fbb56ca5ca79008b89175303053b185366a23aa0f25cd58b4c8f9374418b554d
 //   protocol/reader-m3-bindings.schema.json  57bab07360efa8c8d4b8034ac250d50e3da30058256c7c83d6c926a270ee5bc0
 //   protocol/reader-m3-manga.schema.json  6b4f2724126b1beddd69192908ee690aca37f2b9775d2297c98fcabb49d115a7
 //   protocol/reader-m3-speech.schema.json  2b4f58a59c1329782fa90bd271217d2187a292171577cc9cb89cac1dbc54fed4
 //   protocol/reader-m3-reading-entry.schema.json  cb9f04605baf3975d109703c32da3e955aed6957d0f481757645be7a1691641e
+//   protocol/reader-m4-bindings.schema.json  6b1d48f92685348c3e27deb3178671af10ff3a8aa3d4e7fbe9c6ffc834971137
 // Package: com.reader.core.protocol (new namespace; no conflict with the
 // hand-written com.reader.core JNI wrapper).
 @file:OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
@@ -40,7 +41,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
-/** Every command method declared by reader-command.schema.json (247). */
+/** Every command method declared by reader-command.schema.json (257). */
 @Serializable
 public enum class ReaderCommandMethod(public val wireValue: String) {
     @SerialName("book-highlight.create") BOOK_HIGHLIGHT_CREATE("book-highlight.create"),
@@ -94,12 +95,18 @@ public enum class ReaderCommandMethod(public val wireValue: String) {
     @SerialName("http-tts.build-request") HTTP_TTS_BUILD_REQUEST("http-tts.build-request"),
     @SerialName("http-tts.delete") HTTP_TTS_DELETE("http-tts.delete"),
     @SerialName("http-tts.get") HTTP_TTS_GET("http-tts.get"),
+    @SerialName("http-tts.import") HTTP_TTS_IMPORT("http-tts.import"),
     @SerialName("http-tts.list") HTTP_TTS_LIST("http-tts.list"),
     @SerialName("http-tts.put") HTTP_TTS_PUT("http-tts.put"),
     @SerialName("import.finalize") IMPORT_FINALIZE("import.finalize"),
     @SerialName("import.parse") IMPORT_PARSE("import.parse"),
     @SerialName("import.persist") IMPORT_PERSIST("import.persist"),
     @SerialName("import.rollback") IMPORT_ROLLBACK("import.rollback"),
+    @SerialName("library.package.inspect") LIBRARY_PACKAGE_INSPECT("library.package.inspect"),
+    @SerialName("library.package.restore.apply") LIBRARY_PACKAGE_RESTORE_APPLY("library.package.restore.apply"),
+    @SerialName("library.package.restore.status") LIBRARY_PACKAGE_RESTORE_STATUS("library.package.restore.status"),
+    @SerialName("library.resource.restore.persist") LIBRARY_RESOURCE_RESTORE_PERSIST("library.resource.restore.persist"),
+    @SerialName("library.resource.restore.status") LIBRARY_RESOURCE_RESTORE_STATUS("library.resource.restore.status"),
     @SerialName("local.book.positionArchive.list") LOCAL_BOOK_POSITION_ARCHIVE_LIST("local.book.positionArchive.list"),
     @SerialName("local_book.catalog") LOCAL_BOOK_CATALOG("local_book.catalog"),
     @SerialName("local_book.chapter.content") LOCAL_BOOK_CHAPTER_CONTENT("local_book.chapter.content"),
@@ -163,6 +170,8 @@ public enum class ReaderCommandMethod(public val wireValue: String) {
     @SerialName("reading.entry.prepare") READING_ENTRY_PREPARE("reading.entry.prepare"),
     @SerialName("reading.entry.snapshot") READING_ENTRY_SNAPSHOT("reading.entry.snapshot"),
     @SerialName("reading.preparation") READING_PREPARATION("reading.preparation"),
+    @SerialName("reading.processing-settings.get") READING_PROCESSING_SETTINGS_GET("reading.processing-settings.get"),
+    @SerialName("reading.processing-settings.put") READING_PROCESSING_SETTINGS_PUT("reading.processing-settings.put"),
     @SerialName("reading.progress.get") READING_PROGRESS_GET("reading.progress.get"),
     @SerialName("reading.progress.update") READING_PROGRESS_UPDATE("reading.progress.update"),
     @SerialName("replace-rule.create") REPLACE_RULE_CREATE("replace-rule.create"),
@@ -239,6 +248,8 @@ public enum class ReaderCommandMethod(public val wireValue: String) {
     @SerialName("source.imageRequest") SOURCE_IMAGE_REQUEST("source.imageRequest"),
     @SerialName("source.import") SOURCE_IMPORT("source.import"),
     @SerialName("source.list") SOURCE_LIST("source.list"),
+    @SerialName("source.login.inspect") SOURCE_LOGIN_INSPECT("source.login.inspect"),
+    @SerialName("source.login.submit") SOURCE_LOGIN_SUBMIT("source.login.submit"),
     @SerialName("source.supply") SOURCE_SUPPLY("source.supply"),
     @SerialName("source.switch.commit") SOURCE_SWITCH_COMMIT("source.switch.commit"),
     @SerialName("source.switch.finalize") SOURCE_SWITCH_FINALIZE("source.switch.finalize"),
@@ -299,11 +310,13 @@ public enum class ReaderCommandMethod(public val wireValue: String) {
     }
 }
 
-/** Host capabilities declared by reader-command.schema.json (16). */
+/** Host capabilities declared by reader-command.schema.json (19). */
 @Serializable
 public enum class ReaderHostCapability(public val wireValue: String) {
+    @SerialName("browser.interactive") BROWSER_INTERACTIVE("browser.interactive"),
     @SerialName("cache.get") CACHE_GET("cache.get"),
     @SerialName("cache.put") CACHE_PUT("cache.put"),
+    @SerialName("captcha.verify") CAPTCHA_VERIFY("captcha.verify"),
     @SerialName("cookie.get") COOKIE_GET("cookie.get"),
     @SerialName("cookie.set") COOKIE_SET("cookie.set"),
     @SerialName("file.read") FILE_READ("file.read"),
@@ -315,6 +328,7 @@ public enum class ReaderHostCapability(public val wireValue: String) {
     @SerialName("media.download") MEDIA_DOWNLOAD("media.download"),
     @SerialName("persistence.get") PERSISTENCE_GET("persistence.get"),
     @SerialName("persistence.put") PERSISTENCE_PUT("persistence.put"),
+    @SerialName("source.action") SOURCE_ACTION("source.action"),
     @SerialName("system.info") SYSTEM_INFO("system.info"),
     @SerialName("time.now") TIME_NOW("time.now"),
     @SerialName("webview.evaluateJavaScript") WEBVIEW_EVALUATE_JAVA_SCRIPT("webview.evaluateJavaScript"),
@@ -428,6 +442,7 @@ public object ReaderAdvertisedCapabilities {
         "source.check.ephemeral.v1",
         "source.check.report.clear.v1",
         "source.import.conditional.v1",
+        "source.list.summary.v1",
     )
 }
 
@@ -466,6 +481,11 @@ public object ReaderResultDataDefs {
         "cache.storage.summary" to "CacheStorageData",
         "chapter.content" to "ChapterContentData",
         "core.info" to "CoreInfoData",
+        "library.package.inspect" to "LibraryPackageInspectData",
+        "library.package.restore.apply" to "LibraryPackageRestoreApplyData",
+        "library.package.restore.status" to "LibraryPackageRestoreStatusData",
+        "library.resource.restore.persist" to "LibraryResourceRestoreData",
+        "library.resource.restore.status" to "LibraryResourceRestoreData",
         "local.book.positionArchive.list" to "LocalBookPositionArchiveListData",
         "local_book.chapter.content" to "LocalBookChapterContentData",
         "local_book.chapter.presentation.v1" to "LocalBookChapterPresentationData",
@@ -537,6 +557,8 @@ public object ReaderResultDataDefs {
         "source.check.report.clear" to "SourceCheckReportClearData",
         "source.check.run" to "SourceCheckResultData",
         "source.group.catalog" to "SourceGroupCatalogData",
+        "source.login.inspect" to "SourceLoginInspectData",
+        "source.login.submit" to "SourceLoginSubmitData",
         "source.switch.commit" to "SourceSwitchCommitData",
         "source.switch.finalize" to "SourceSwitchFinalizeData",
         "source.switch.pending.list" to "SourceSwitchPendingListData",
@@ -645,7 +667,7 @@ public data class ReaderStorageMigration(
     public val targetSchemaVersion: Long,
 )
 
-// Command params models: 230 definitions.
+// Command params models: 243 definitions.
 /** Params schema `BookChapterReviewParams` (7 declared properties). */
 @Serializable
 public data class BookChapterReviewParams(
@@ -1035,6 +1057,15 @@ public data class DownloadOperationSettleParams(
     public val chapterIndex: Long? = null,
 )
 
+/** Params schema `HostBrowserInteractiveRequest` (4 declared properties). */
+@Serializable
+public data class HostBrowserInteractiveRequest(
+    public val url: String,
+    public val title: String? = null,
+    public val awaitCompletion: Boolean? = null,
+    public val refetchAfterSuccess: Boolean? = null,
+)
+
 /** Params schema `HostCacheGetRequest` (2 declared properties). */
 @Serializable
 public data class HostCacheGetRequest(
@@ -1050,6 +1081,12 @@ public data class HostCachePutRequest(
     public val `value`: String? = null,
     public val valueBase64: String? = null,
     public val ttlMillis: Long? = null,
+)
+
+/** Params schema `HostCaptchaVerifyRequest` (1 declared properties). */
+@Serializable
+public data class HostCaptchaVerifyRequest(
+    public val imageUrl: String,
 )
 
 /** Params schema `HostCompleteParams` (2 declared properties). */
@@ -1120,6 +1157,14 @@ public data class HostSmokeParams(
     public val params: JsonElement? = null,
 )
 
+/** Params schema `HostSourceActionRequest` (3 declared properties). */
+@Serializable
+public data class HostSourceActionRequest(
+    public val action: String,
+    public val message: String? = null,
+    public val sourceId: String? = null,
+)
+
 /** Params schema `HostSystemInfoRequest` (1 declared properties). */
 @Serializable
 public data class HostSystemInfoRequest(
@@ -1138,6 +1183,13 @@ public data class HostWebViewEvaluateJavaScriptRequest(
     public val profileId: String? = null,
 )
 
+/** Params schema `HttpTtsImportParams` (2 declared properties). */
+@Serializable
+public data class HttpTtsImportParams(
+    public val json: String,
+    public val replaceExisting: Boolean? = null,
+)
+
 /** Params schema `ImportFinalizeParams` has no declared properties. */
 @Serializable
 public object ImportFinalizeParams
@@ -1153,6 +1205,45 @@ public object ImportPersistParams
 /** Params schema `ImportRollbackParams` has no declared properties. */
 @Serializable
 public object ImportRollbackParams
+
+/** Params schema `LibraryPackageInspectParams` (4 declared properties). */
+@Serializable
+public data class LibraryPackageInspectParams(
+    public val content: String,
+    public val password: String,
+    public val includeLocalOriginals: Boolean? = null,
+    public val includeSourceLibraryId: Boolean? = null,
+)
+
+/** Params schema `LibraryPackageRestoreApplyParams` (5 declared properties). */
+@Serializable
+public data class LibraryPackageRestoreApplyParams(
+    public val operationId: String,
+    public val packageSha256: String,
+    public val password: String,
+    public val content: String,
+    public val quarantineRestoredRules: Boolean? = null,
+)
+
+/** Params schema `LibraryPackageRestoreStatusParams` (2 declared properties). */
+@Serializable
+public data class LibraryPackageRestoreStatusParams(
+    public val operationId: String,
+    public val packageSha256: String,
+)
+
+/** Params schema `LibraryResourceRestorePersistParams` (2 declared properties). */
+@Serializable
+public data class LibraryResourceRestorePersistParams(
+    public val binding: JsonElement,
+    public val parsed: JsonElement,
+)
+
+/** Params schema `LibraryResourceRestoreStatusParams` (1 declared properties). */
+@Serializable
+public data class LibraryResourceRestoreStatusParams(
+    public val binding: JsonElement,
+)
 
 /** Params schema `LocalBookCatalogParams` (4 declared properties). */
 @Serializable
@@ -1397,6 +1488,23 @@ public data class MangaSourceSwitchParams(
     public val firstImage: JsonElement,
     public val targetPageOrdinal: Long,
     public val acceptApproximate: JsonElement,
+)
+
+/** Params schema `ProcessingSettingsGetParams` (2 declared properties). */
+@Serializable
+public data class ProcessingSettingsGetParams(
+    public val sourceId: String,
+    public val bookId: String,
+)
+
+/** Params schema `ProcessingSettingsPutParams` (5 declared properties). */
+@Serializable
+public data class ProcessingSettingsPutParams(
+    public val sourceId: String,
+    public val bookId: String,
+    public val useReplace: Boolean? = null,
+    public val reSegment: Boolean? = null,
+    public val upRemoveSameTitle: Boolean? = null,
 )
 
 /** Params schema `ReadRecordAccumulateParams` (7 declared properties). */
@@ -1728,11 +1836,12 @@ public data class RssSubscriptionUpdateParams(
     public val enabled: Boolean? = null,
 )
 
-/** Params schema `RuleBundleImportParams` (2 declared properties). */
+/** Params schema `RuleBundleImportParams` (3 declared properties). */
 @Serializable
 public data class RuleBundleImportParams(
     public val json: String,
     public val replaceExisting: Boolean? = null,
+    public val format: String? = null,
 )
 
 /** Params schema `RuleSubKeyParams` (1 declared properties). */
@@ -1753,11 +1862,12 @@ public data class RuleSubPutParams(
     public val update: Long? = null,
 )
 
-/** Params schema `RuleSubUpdatePreviewParams` (3 declared properties). */
+/** Params schema `RuleSubUpdatePreviewParams` (4 declared properties). */
 @Serializable
 public data class RuleSubUpdatePreviewParams(
     public val subscriptionId: Long,
     public val remoteJson: String,
+    public val targetKind: String? = null,
     public val expected: JsonElement? = null,
 )
 
@@ -2030,13 +2140,29 @@ public data class SourceImportParams(
     public val expectedVersion: String? = null,
 )
 
-/** Params schema `SourceListParams` (4 declared properties). */
+/** Params schema `SourceListParams` (5 declared properties). */
 @Serializable
 public data class SourceListParams(
     public val includeCheckReports: Boolean? = null,
     public val checkReportVersion: String? = null,
     public val sourceId: String? = null,
     public val enabledOnly: Boolean? = null,
+    public val includeBookSource: Boolean? = null,
+)
+
+/** Params schema `SourceLoginInspectParams` (1 declared properties). */
+@Serializable
+public data class SourceLoginInspectParams(
+    public val sourceId: String,
+)
+
+/** Params schema `SourceLoginSubmitParams` (4 declared properties). */
+@Serializable
+public data class SourceLoginSubmitParams(
+    public val sourceId: String,
+    public val fields: JsonElement? = null,
+    public val action: String? = null,
+    public val responseBody: String? = null,
 )
 
 /** Params schema `SourceSupplyParams` has no declared properties. */
@@ -4475,6 +4601,24 @@ public object ReaderM2 {
     public val cacheClearOperationSettle: ReaderRPC<M2ReadingOperationBinding, M2CacheClearOperationReceipt> = ReaderRPC(
         ReaderCommandMethod.CACHE_CLEAR_OPERATION_SETTLE, M2ReadingOperationBinding.serializer(), M2CacheClearOperationReceipt.serializer(),
     )
+    public val runtimeHostSmokeBrowserInteractive: ReaderRPC<M2BrowserInteractiveSmokeParams, M2HostBrowserInteractiveResponse> = ReaderRPC(
+        ReaderCommandMethod.RUNTIME_HOST_SMOKE, M2BrowserInteractiveSmokeParams.serializer(), M2HostBrowserInteractiveResponse.serializer(),
+    )
+    public val hostCompleteBrowserInteractive: ReaderRPC<M2BrowserInteractiveCompleteParams, M2EmptyParams> = ReaderRPC(
+        ReaderCommandMethod.HOST_COMPLETE, M2BrowserInteractiveCompleteParams.serializer(), M2EmptyParams.serializer(),
+    )
+    public val runtimeHostSmokeCaptchaVerify: ReaderRPC<M2CaptchaVerifySmokeParams, M2HostCaptchaVerifyResponse> = ReaderRPC(
+        ReaderCommandMethod.RUNTIME_HOST_SMOKE, M2CaptchaVerifySmokeParams.serializer(), M2HostCaptchaVerifyResponse.serializer(),
+    )
+    public val hostCompleteCaptchaVerify: ReaderRPC<M2CaptchaVerifyCompleteParams, M2EmptyParams> = ReaderRPC(
+        ReaderCommandMethod.HOST_COMPLETE, M2CaptchaVerifyCompleteParams.serializer(), M2EmptyParams.serializer(),
+    )
+    public val sourceLoginInspect: ReaderRPC<M2SourceLoginInspectParams, M2SourceLoginInspectData> = ReaderRPC(
+        ReaderCommandMethod.SOURCE_LOGIN_INSPECT, M2SourceLoginInspectParams.serializer(), M2SourceLoginInspectData.serializer(),
+    )
+    public val sourceLoginSubmit: ReaderRPC<M2SourceLoginSubmitParams, M2SourceLoginSubmitData> = ReaderRPC(
+        ReaderCommandMethod.SOURCE_LOGIN_SUBMIT, M2SourceLoginSubmitParams.serializer(), M2SourceLoginSubmitData.serializer(),
+    )
 }
 
 @Serializable
@@ -4507,7 +4651,7 @@ public data class M2HostHttpRequest(
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     public val headers: JsonObject? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    public val body: String? = null,
+    public val body: JsonElement? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     public val charset: String? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
@@ -4564,7 +4708,8 @@ public enum class M2HostHttpDiagnosticStage(public val wireValue: String) {
 
 @Serializable
 public data class M2HostHttpResponse(
-    public val body: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val body: String? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     public val status: Long? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
@@ -5798,6 +5943,8 @@ public data class M2SourceListParams(
     public val sourceId: String? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     public val enabledOnly: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val includeBookSource: Boolean? = null,
 )
 
 @Serializable(with = M2SourceListParamsCheckReportVersionSerializer::class)
@@ -5835,6 +5982,12 @@ public data class M2SourceListEntry(
     public val baseUrl: String,
     public val enabled: Boolean,
     public val enabledExplore: Boolean,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val bookSourceGroup: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val bookSourceType: JsonElement? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val loginUrl: String? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     public val bookSource: JsonObject? = null,
 )
@@ -6282,8 +6435,25 @@ public data class M2RuleSubUpdatePreviewParams(
     public val subscriptionId: Long,
     public val remoteJson: String,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val targetKind: M2RuleSubUpdatePreviewParamsTargetKind? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     public val expected: M2RuleSubUpdatePreviewExpected? = null,
 )
+
+/** Wire values of M2RuleSubUpdatePreviewParamsTargetKind. */
+@Serializable
+public enum class M2RuleSubUpdatePreviewParamsTargetKind(public val wireValue: String) {
+    @SerialName("bookSource") BOOK_SOURCE("bookSource"),
+    @SerialName("replaceRule") REPLACE_RULE("replaceRule"),
+    @SerialName("rss") RSS("rss"),
+    ;
+    public companion object {
+        private val BY_WIRE: Map<String, M2RuleSubUpdatePreviewParamsTargetKind> =
+            values().associateBy(M2RuleSubUpdatePreviewParamsTargetKind::wireValue)
+        /** Returns null for a wire value outside the frozen v1 schema. */
+        public fun fromWire(value: String): M2RuleSubUpdatePreviewParamsTargetKind? = BY_WIRE[value]
+    }
+}
 
 @Serializable
 public data class M2RuleSubUpdatePreviewExpected(
@@ -8509,7 +8679,24 @@ public enum class M2RulesMutationRuleSubUpdateApplyV1Method(public val wireValue
 public data class M2RuleSubUpdateApplyParams(
     public val planId: String,
     public val sourceIds: List<String>,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val targetKind: M2RuleSubUpdateApplyParamsTargetKind? = null,
 )
+
+/** Wire values of M2RuleSubUpdateApplyParamsTargetKind. */
+@Serializable
+public enum class M2RuleSubUpdateApplyParamsTargetKind(public val wireValue: String) {
+    @SerialName("bookSource") BOOK_SOURCE("bookSource"),
+    @SerialName("replaceRule") REPLACE_RULE("replaceRule"),
+    @SerialName("rss") RSS("rss"),
+    ;
+    public companion object {
+        private val BY_WIRE: Map<String, M2RuleSubUpdateApplyParamsTargetKind> =
+            values().associateBy(M2RuleSubUpdateApplyParamsTargetKind::wireValue)
+        /** Returns null for a wire value outside the frozen v1 schema. */
+        public fun fromWire(value: String): M2RuleSubUpdateApplyParamsTargetKind? = BY_WIRE[value]
+    }
+}
 
 @Serializable
 public data class M2RulesMutationSourceGroupMutate(
@@ -9454,6 +9641,8 @@ public data class M2SourceImageRequestParams(
 @Serializable
 public data class M2SourceImageRequestData(
     public val request: M2HostHttpRequest,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val coverDecodeJs: String? = null,
 )
 
 @Serializable(with = M2CacheClearParamsSerializer::class)
@@ -9624,6 +9813,172 @@ public enum class M2CacheClearOperationReceiptPhase(public val wireValue: String
             values().associateBy(M2CacheClearOperationReceiptPhase::wireValue)
         /** Returns null for a wire value outside the frozen v1 schema. */
         public fun fromWire(value: String): M2CacheClearOperationReceiptPhase? = BY_WIRE[value]
+    }
+}
+
+@Serializable
+public data class M2BrowserInteractiveSmokeParams(
+    @Required
+    public val capability: M2BrowserInteractiveSmokeParamsCapability = M2BrowserInteractiveSmokeParamsCapability.BROWSER_INTERACTIVE,
+    public val params: M2HostBrowserInteractiveRequest,
+)
+
+/** Wire values of M2BrowserInteractiveSmokeParamsCapability. */
+@Serializable
+public enum class M2BrowserInteractiveSmokeParamsCapability(public val wireValue: String) {
+    @SerialName("browser.interactive") BROWSER_INTERACTIVE("browser.interactive"),
+    ;
+    public companion object {
+        private val BY_WIRE: Map<String, M2BrowserInteractiveSmokeParamsCapability> =
+            values().associateBy(M2BrowserInteractiveSmokeParamsCapability::wireValue)
+        /** Returns null for a wire value outside the frozen v1 schema. */
+        public fun fromWire(value: String): M2BrowserInteractiveSmokeParamsCapability? = BY_WIRE[value]
+    }
+}
+
+@Serializable
+public data class M2HostBrowserInteractiveRequest(
+    public val url: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val title: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val awaitCompletion: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val refetchAfterSuccess: Boolean? = null,
+)
+
+@Serializable
+public data class M2HostBrowserInteractiveResponse(
+    public val accepted: Boolean,
+    public val completed: Boolean,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val finalUrl: String? = null,
+)
+
+@Serializable
+public data class M2BrowserInteractiveCompleteParams(
+    public val operationId: Long,
+    public val result: M2HostBrowserInteractiveResponse,
+)
+
+@Serializable
+public data class M2CaptchaVerifySmokeParams(
+    @Required
+    public val capability: M2CaptchaVerifySmokeParamsCapability = M2CaptchaVerifySmokeParamsCapability.CAPTCHA_VERIFY,
+    public val params: M2HostCaptchaVerifyRequest,
+)
+
+/** Wire values of M2CaptchaVerifySmokeParamsCapability. */
+@Serializable
+public enum class M2CaptchaVerifySmokeParamsCapability(public val wireValue: String) {
+    @SerialName("captcha.verify") CAPTCHA_VERIFY("captcha.verify"),
+    ;
+    public companion object {
+        private val BY_WIRE: Map<String, M2CaptchaVerifySmokeParamsCapability> =
+            values().associateBy(M2CaptchaVerifySmokeParamsCapability::wireValue)
+        /** Returns null for a wire value outside the frozen v1 schema. */
+        public fun fromWire(value: String): M2CaptchaVerifySmokeParamsCapability? = BY_WIRE[value]
+    }
+}
+
+@Serializable
+public data class M2HostCaptchaVerifyRequest(
+    public val imageUrl: String,
+)
+
+@Serializable
+public data class M2HostCaptchaVerifyResponse(
+    public val code: String,
+)
+
+@Serializable
+public data class M2CaptchaVerifyCompleteParams(
+    public val operationId: Long,
+    public val result: M2HostCaptchaVerifyResponse,
+)
+
+@Serializable
+public data class M2SourceLoginInspectParams(
+    public val sourceId: String,
+)
+
+@Serializable
+public data class M2SourceLoginInspectData(
+    public val sourceId: String,
+    public val mode: M2SourceLoginInspectDataMode,
+    public val fields: List<M2SourceLoginField>,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val loginUrl: String? = null,
+)
+
+/** Wire values of M2SourceLoginInspectDataMode. */
+@Serializable
+public enum class M2SourceLoginInspectDataMode(public val wireValue: String) {
+    @SerialName("form") FORM("form"),
+    @SerialName("webview") WEBVIEW("webview"),
+    @SerialName("none") NONE("none"),
+    ;
+    public companion object {
+        private val BY_WIRE: Map<String, M2SourceLoginInspectDataMode> =
+            values().associateBy(M2SourceLoginInspectDataMode::wireValue)
+        /** Returns null for a wire value outside the frozen v1 schema. */
+        public fun fromWire(value: String): M2SourceLoginInspectDataMode? = BY_WIRE[value]
+    }
+}
+
+@Serializable
+public data class M2SourceLoginField(
+    public val name: String,
+    public val type: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val label: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val action: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val default: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val hint: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val options: List<String>? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val countdown: Long? = null,
+)
+
+@Serializable
+public data class M2SourceLoginSubmitParams(
+    public val sourceId: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val fields: Map<String, String>? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val action: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val responseBody: String? = null,
+)
+
+@Serializable
+public data class M2SourceLoginSubmitData(
+    public val sourceId: String,
+    public val mode: M2SourceLoginSubmitDataMode,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val request: M2HostHttpRequest? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val updatedLoginHeader: JsonElement? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val updatedLoginInfo: JsonElement? = null,
+)
+
+/** Wire values of M2SourceLoginSubmitDataMode. */
+@Serializable
+public enum class M2SourceLoginSubmitDataMode(public val wireValue: String) {
+    @SerialName("form") FORM("form"),
+    @SerialName("webview") WEBVIEW("webview"),
+    @SerialName("none") NONE("none"),
+    ;
+    public companion object {
+        private val BY_WIRE: Map<String, M2SourceLoginSubmitDataMode> =
+            values().associateBy(M2SourceLoginSubmitDataMode::wireValue)
+        /** Returns null for a wire value outside the frozen v1 schema. */
+        public fun fromWire(value: String): M2SourceLoginSubmitDataMode? = BY_WIRE[value]
     }
 }
 
@@ -9848,6 +10203,86 @@ public enum class M2ProtocolErrorEventType(public val wireValue: String) {
             values().associateBy(M2ProtocolErrorEventType::wireValue)
         /** Returns null for a wire value outside the frozen v1 schema. */
         public fun fromWire(value: String): M2ProtocolErrorEventType? = BY_WIRE[value]
+    }
+}
+
+@Serializable
+public data class M2BrowserInteractiveHostRequest(
+    public val protocolVersion: Long,
+    public val requestId: Long,
+    @Required
+    public val type: M2BrowserInteractiveHostRequestType = M2BrowserInteractiveHostRequestType.HOST_REQUEST,
+    public val operationId: Long,
+    @Required
+    public val capability: M2BrowserInteractiveHostRequestCapability = M2BrowserInteractiveHostRequestCapability.BROWSER_INTERACTIVE,
+    public val params: M2HostBrowserInteractiveRequest,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val deliveryId: Long? = null,
+)
+
+/** Wire values of M2BrowserInteractiveHostRequestType. */
+@Serializable
+public enum class M2BrowserInteractiveHostRequestType(public val wireValue: String) {
+    @SerialName("host.request") HOST_REQUEST("host.request"),
+    ;
+    public companion object {
+        private val BY_WIRE: Map<String, M2BrowserInteractiveHostRequestType> =
+            values().associateBy(M2BrowserInteractiveHostRequestType::wireValue)
+        /** Returns null for a wire value outside the frozen v1 schema. */
+        public fun fromWire(value: String): M2BrowserInteractiveHostRequestType? = BY_WIRE[value]
+    }
+}
+
+/** Wire values of M2BrowserInteractiveHostRequestCapability. */
+@Serializable
+public enum class M2BrowserInteractiveHostRequestCapability(public val wireValue: String) {
+    @SerialName("browser.interactive") BROWSER_INTERACTIVE("browser.interactive"),
+    ;
+    public companion object {
+        private val BY_WIRE: Map<String, M2BrowserInteractiveHostRequestCapability> =
+            values().associateBy(M2BrowserInteractiveHostRequestCapability::wireValue)
+        /** Returns null for a wire value outside the frozen v1 schema. */
+        public fun fromWire(value: String): M2BrowserInteractiveHostRequestCapability? = BY_WIRE[value]
+    }
+}
+
+@Serializable
+public data class M2CaptchaVerifyHostRequest(
+    public val protocolVersion: Long,
+    public val requestId: Long,
+    @Required
+    public val type: M2CaptchaVerifyHostRequestType = M2CaptchaVerifyHostRequestType.HOST_REQUEST,
+    public val operationId: Long,
+    @Required
+    public val capability: M2CaptchaVerifyHostRequestCapability = M2CaptchaVerifyHostRequestCapability.CAPTCHA_VERIFY,
+    public val params: M2HostCaptchaVerifyRequest,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val deliveryId: Long? = null,
+)
+
+/** Wire values of M2CaptchaVerifyHostRequestType. */
+@Serializable
+public enum class M2CaptchaVerifyHostRequestType(public val wireValue: String) {
+    @SerialName("host.request") HOST_REQUEST("host.request"),
+    ;
+    public companion object {
+        private val BY_WIRE: Map<String, M2CaptchaVerifyHostRequestType> =
+            values().associateBy(M2CaptchaVerifyHostRequestType::wireValue)
+        /** Returns null for a wire value outside the frozen v1 schema. */
+        public fun fromWire(value: String): M2CaptchaVerifyHostRequestType? = BY_WIRE[value]
+    }
+}
+
+/** Wire values of M2CaptchaVerifyHostRequestCapability. */
+@Serializable
+public enum class M2CaptchaVerifyHostRequestCapability(public val wireValue: String) {
+    @SerialName("captcha.verify") CAPTCHA_VERIFY("captcha.verify"),
+    ;
+    public companion object {
+        private val BY_WIRE: Map<String, M2CaptchaVerifyHostRequestCapability> =
+            values().associateBy(M2CaptchaVerifyHostRequestCapability::wireValue)
+        /** Returns null for a wire value outside the frozen v1 schema. */
+        public fun fromWire(value: String): M2CaptchaVerifyHostRequestCapability? = BY_WIRE[value]
     }
 }
 
@@ -12201,7 +12636,7 @@ public data class M3HostHttpRequest(
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     public val headers: JsonObject? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    public val body: String? = null,
+    public val body: JsonElement? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     public val charset: String? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
@@ -12622,5 +13057,413 @@ public enum class M3ReadingEntryFirstFrameUnavailableKind(public val wireValue: 
             values().associateBy(M3ReadingEntryFirstFrameUnavailableKind::wireValue)
         /** Returns null for a wire value outside the frozen v1 schema. */
         public fun fromWire(value: String): M3ReadingEntryFirstFrameUnavailableKind? = BY_WIRE[value]
+    }
+}
+
+public object ReaderM4 {
+    public val libraryPackageInspect: ReaderRPC<M4LibraryPackageInspectParams, M4LibraryPackageInspectData> = ReaderRPC(
+        ReaderCommandMethod.LIBRARY_PACKAGE_INSPECT, M4LibraryPackageInspectParams.serializer(), M4LibraryPackageInspectData.serializer(),
+    )
+    public val libraryPackageRestoreApply: ReaderRPC<M4LibraryPackageRestoreApplyParams, M4LibraryPackageRestoreApplyData> = ReaderRPC(
+        ReaderCommandMethod.LIBRARY_PACKAGE_RESTORE_APPLY, M4LibraryPackageRestoreApplyParams.serializer(), M4LibraryPackageRestoreApplyData.serializer(),
+    )
+    public val libraryPackageRestoreStatus: ReaderRPC<M4LibraryPackageRestoreStatusParams, M4LibraryPackageRestoreStatusData> = ReaderRPC(
+        ReaderCommandMethod.LIBRARY_PACKAGE_RESTORE_STATUS, M4LibraryPackageRestoreStatusParams.serializer(), M4LibraryPackageRestoreStatusData.serializer(),
+    )
+    public val libraryResourceRestoreStatus: ReaderRPC<M4LibraryResourceRestoreStatusParams, M4LibraryResourceRestoreData> = ReaderRPC(
+        ReaderCommandMethod.LIBRARY_RESOURCE_RESTORE_STATUS, M4LibraryResourceRestoreStatusParams.serializer(), M4LibraryResourceRestoreData.serializer(),
+    )
+    public val libraryResourceRestorePersist: ReaderRPC<M4LibraryResourceRestorePersistParams, M4LibraryResourceRestoreData> = ReaderRPC(
+        ReaderCommandMethod.LIBRARY_RESOURCE_RESTORE_PERSIST, M4LibraryResourceRestorePersistParams.serializer(), M4LibraryResourceRestoreData.serializer(),
+    )
+    public val runtimeStorageBackupCreate: ReaderRPC<M4RuntimeStorageBackupCreateParams, M4RuntimeStorageBackupCreateData> = ReaderRPC(
+        ReaderCommandMethod.RUNTIME_STORAGE_BACKUP_CREATE, M4RuntimeStorageBackupCreateParams.serializer(), M4RuntimeStorageBackupCreateData.serializer(),
+    )
+    public val runtimeStorageBackupRestore: ReaderRPC<M4RuntimeStorageBackupRestoreParams, M4RuntimeStorageBackupRestoreData> = ReaderRPC(
+        ReaderCommandMethod.RUNTIME_STORAGE_BACKUP_RESTORE, M4RuntimeStorageBackupRestoreParams.serializer(), M4RuntimeStorageBackupRestoreData.serializer(),
+    )
+}
+
+@Serializable
+public data class M4LibraryPackageInspectParams(
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val includeLocalOriginals: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val includeSourceLibraryId: Boolean? = null,
+    public val content: String,
+    public val password: String,
+)
+
+@Serializable
+public data class M4LibraryPackageInspectData(
+    public val format: String,
+    public val version: Long,
+    public val packageSha256: String,
+    public val byteLength: Long,
+    public val createdAtUnixMillis: Long,
+    public val scope: String,
+    public val resourcesIncluded: Boolean,
+    public val counts: M4LibraryPackageInspectCounts,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val localOriginals: List<JsonElement>? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val sourceLibraryId: String? = null,
+)
+
+@Serializable
+public data class M4LibraryPackageInspectCounts(
+    public val books: Long,
+    public val shelfEntries: Long,
+    public val progressEntries: Long,
+    public val historyEntries: Long,
+    public val bookmarks: Long,
+    public val highlights: Long,
+    public val groups: Long,
+    public val readRecords: Long,
+    public val sources: Long,
+    public val configurationEntries: Long,
+)
+
+@Serializable
+public data class M4LibraryPackageRestoreApplyParams(
+    public val operationId: String,
+    public val packageSha256: String,
+    public val password: String,
+    public val content: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val quarantineRestoredRules: Boolean? = null,
+)
+
+@Serializable
+public data class M4LibraryPackageRestoreApplyData(
+    public val operationId: String,
+    public val packageSha256: String,
+    public val status: M4LibraryPackageRestoreApplyDataStatus,
+)
+
+/** Wire values of M4LibraryPackageRestoreApplyDataStatus. */
+@Serializable
+public enum class M4LibraryPackageRestoreApplyDataStatus(public val wireValue: String) {
+    @SerialName("committedCurrent") COMMITTED_CURRENT("committedCurrent"),
+    @SerialName("committedHistorical") COMMITTED_HISTORICAL("committedHistorical"),
+    ;
+    public companion object {
+        private val BY_WIRE: Map<String, M4LibraryPackageRestoreApplyDataStatus> =
+            values().associateBy(M4LibraryPackageRestoreApplyDataStatus::wireValue)
+        /** Returns null for a wire value outside the frozen v1 schema. */
+        public fun fromWire(value: String): M4LibraryPackageRestoreApplyDataStatus? = BY_WIRE[value]
+    }
+}
+
+@Serializable
+public data class M4LibraryPackageRestoreStatusParams(
+    public val operationId: String,
+    public val packageSha256: String,
+)
+
+@Serializable
+public data class M4LibraryPackageRestoreStatusData(
+    public val operationId: String,
+    public val packageSha256: String,
+    public val status: M4LibraryPackageRestoreStatusDataStatus,
+)
+
+/** Wire values of M4LibraryPackageRestoreStatusDataStatus. */
+@Serializable
+public enum class M4LibraryPackageRestoreStatusDataStatus(public val wireValue: String) {
+    @SerialName("missing") MISSING("missing"),
+    @SerialName("committedCurrent") COMMITTED_CURRENT("committedCurrent"),
+    @SerialName("committedHistorical") COMMITTED_HISTORICAL("committedHistorical"),
+    ;
+    public companion object {
+        private val BY_WIRE: Map<String, M4LibraryPackageRestoreStatusDataStatus> =
+            values().associateBy(M4LibraryPackageRestoreStatusDataStatus::wireValue)
+        /** Returns null for a wire value outside the frozen v1 schema. */
+        public fun fromWire(value: String): M4LibraryPackageRestoreStatusDataStatus? = BY_WIRE[value]
+    }
+}
+
+@Serializable
+public data class M4LibraryResourceRestoreStatusParams(
+    public val binding: M4LibraryResourceRestoreBinding,
+)
+
+@Serializable
+public data class M4LibraryResourceRestoreBinding(
+    public val schemaVersion: Long,
+    public val parentOperationId: String,
+    public val packageSha256: String,
+    public val bundleSha256: String,
+    public val childOperationId: String,
+    public val bookId: String,
+    public val originalSha256: String,
+    public val originalBytes: Long,
+    public val sourceFormat: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val targetBasis: String? = null,
+)
+
+@Serializable
+public data class M4LibraryResourceRestoreData(
+    public val binding: M4LibraryResourceRestoreBinding,
+    public val status: M4LibraryResourceRestoreDataStatus,
+    public val parentStatus: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val book: M4LibraryResourceRestoreBook? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val rollbackToken: M4ImportLocalBookRollbackToken? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val originalExpectation: M4LocalBookOriginalExpectationData? = null,
+)
+
+/** Wire values of M4LibraryResourceRestoreDataStatus. */
+@Serializable
+public enum class M4LibraryResourceRestoreDataStatus(public val wireValue: String) {
+    @SerialName("missing") MISSING("missing"),
+    @SerialName("persisted") PERSISTED("persisted"),
+    @SerialName("finalized") FINALIZED("finalized"),
+    @SerialName("rolledBack") ROLLED_BACK("rolledBack"),
+    ;
+    public companion object {
+        private val BY_WIRE: Map<String, M4LibraryResourceRestoreDataStatus> =
+            values().associateBy(M4LibraryResourceRestoreDataStatus::wireValue)
+        /** Returns null for a wire value outside the frozen v1 schema. */
+        public fun fromWire(value: String): M4LibraryResourceRestoreDataStatus? = BY_WIRE[value]
+    }
+}
+
+@Serializable
+public data class M4LibraryResourceRestoreBook(
+    public val bookId: String,
+    public val title: String,
+    public val author: String,
+)
+
+@Serializable
+public data class M4ImportLocalBookRollbackToken(
+    @Required
+    public val kind: M4ImportLocalBookRollbackTokenKind = M4ImportLocalBookRollbackTokenKind.LOCAL_BOOK,
+    public val token: M4ImportRollbackTokenBody,
+)
+
+/** Wire values of M4ImportLocalBookRollbackTokenKind. */
+@Serializable
+public enum class M4ImportLocalBookRollbackTokenKind(public val wireValue: String) {
+    @SerialName("localBook") LOCAL_BOOK("localBook"),
+    ;
+    public companion object {
+        private val BY_WIRE: Map<String, M4ImportLocalBookRollbackTokenKind> =
+            values().associateBy(M4ImportLocalBookRollbackTokenKind::wireValue)
+        /** Returns null for a wire value outside the frozen v1 schema. */
+        public fun fromWire(value: String): M4ImportLocalBookRollbackTokenKind? = BY_WIRE[value]
+    }
+}
+
+@Serializable
+public data class M4ImportRollbackTokenBody(
+    public val transactionId: String,
+    public val journal: JsonElement,
+)
+
+@Serializable
+public data class M4LocalBookOriginalExpectationData(
+    public val schemaVersion: Long,
+    public val original: M4LocalBookOriginalData,
+    public val basis: String,
+)
+
+@Serializable
+public data class M4LocalBookOriginalData(
+    public val schemaVersion: Long,
+    public val provenance: String,
+    public val bookId: String,
+    public val sha256: String,
+    public val byteLength: Long,
+    public val sourceFormat: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val fileName: String? = null,
+)
+
+@Serializable
+public data class M4LibraryResourceRestorePersistParams(
+    public val binding: M4LibraryResourceRestoreBinding,
+    public val parsed: M4ImportLocalBookParseData,
+)
+
+@Serializable
+public data class M4ImportLocalBookParseData(
+    @Required
+    public val kind: M4ImportLocalBookParseDataKind = M4ImportLocalBookParseDataKind.LOCAL_BOOK,
+    public val preview: M4ImportLocalBookPreview,
+)
+
+/** Wire values of M4ImportLocalBookParseDataKind. */
+@Serializable
+public enum class M4ImportLocalBookParseDataKind(public val wireValue: String) {
+    @SerialName("localBook") LOCAL_BOOK("localBook"),
+    ;
+    public companion object {
+        private val BY_WIRE: Map<String, M4ImportLocalBookParseDataKind> =
+            values().associateBy(M4ImportLocalBookParseDataKind::wireValue)
+        /** Returns null for a wire value outside the frozen v1 schema. */
+        public fun fromWire(value: String): M4ImportLocalBookParseDataKind? = BY_WIRE[value]
+    }
+}
+
+@Serializable
+public data class M4ImportLocalBookPreview(
+    public val input: M4LocalBookParseParams,
+    public val summary: M4LocalBookImportData,
+    public val contentSha256: String,
+)
+
+@Serializable
+public data class M4LocalBookParseParams(
+    public val bookId: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val title: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val author: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val fileName: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val filePath: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val text: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val bytesBase64: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val format: String? = null,
+)
+
+@Serializable
+public data class M4LocalBookImportData(
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val integrity: M4LocalBookIntegrity? = null,
+    public val book: M4LocalBookImportBook,
+    public val format: String,
+    public val encoding: String,
+    public val byteLen: Long,
+    public val charLen: Long,
+    public val chapterCount: Long,
+    public val toc: List<M4BookTocEntryData>,
+)
+
+@Serializable
+public data class M4LocalBookIntegrity(
+    public val schemaVersion: Long,
+    public val parserVersion: String,
+    public val readability: M4LocalBookIntegrityReadability,
+    public val sourceDocumentCount: Long,
+    public val warnings: List<String>,
+)
+
+/** Wire values of M4LocalBookIntegrityReadability. */
+@Serializable
+public enum class M4LocalBookIntegrityReadability(public val wireValue: String) {
+    @SerialName("complete") COMPLETE("complete"),
+    @SerialName("recoverable") RECOVERABLE("recoverable"),
+    @SerialName("metadataOnly") METADATA_ONLY("metadataOnly"),
+    @SerialName("unreadable") UNREADABLE("unreadable"),
+    @SerialName("unverified") UNVERIFIED("unverified"),
+    ;
+    public companion object {
+        private val BY_WIRE: Map<String, M4LocalBookIntegrityReadability> =
+            values().associateBy(M4LocalBookIntegrityReadability::wireValue)
+        /** Returns null for a wire value outside the frozen v1 schema. */
+        public fun fromWire(value: String): M4LocalBookIntegrityReadability? = BY_WIRE[value]
+    }
+}
+
+@Serializable
+public data class M4LocalBookImportBook(
+    public val bookId: String,
+    public val title: String,
+    public val author: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val coverUrl: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val intro: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val kind: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val lastChapter: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val variables: Map<String, String>? = null,
+)
+
+@Serializable
+public data class M4BookTocEntryData(
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val displayTitle: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val contextTitle: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val isVip: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val isPay: Boolean? = null,
+    public val index: Long,
+    public val title: String,
+    public val url: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val level: Long? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val variables: Map<String, String>? = null,
+)
+
+@Serializable
+public class M4RuntimeStorageBackupCreateParams
+
+@Serializable
+public data class M4RuntimeStorageBackupCreateData(
+    public val backupId: String,
+    public val sha256: String,
+    @Required
+    public val format: M4RuntimeStorageBackupCreateDataFormat = M4RuntimeStorageBackupCreateDataFormat.LIBRARY47,
+    public val schemaUserVersion: Long,
+    public val bytes: Long,
+)
+
+/** Wire values of M4RuntimeStorageBackupCreateDataFormat. */
+@Serializable
+public enum class M4RuntimeStorageBackupCreateDataFormat(public val wireValue: String) {
+    @SerialName("library47") LIBRARY47("library47"),
+    ;
+    public companion object {
+        private val BY_WIRE: Map<String, M4RuntimeStorageBackupCreateDataFormat> =
+            values().associateBy(M4RuntimeStorageBackupCreateDataFormat::wireValue)
+        /** Returns null for a wire value outside the frozen v1 schema. */
+        public fun fromWire(value: String): M4RuntimeStorageBackupCreateDataFormat? = BY_WIRE[value]
+    }
+}
+
+@Serializable
+public data class M4RuntimeStorageBackupRestoreParams(
+    public val backupId: String,
+    public val expectedSha256: String,
+)
+
+@Serializable
+public data class M4RuntimeStorageBackupRestoreData(
+    public val backupId: String,
+    public val sha256: String,
+    @Required
+    public val format: M4RuntimeStorageBackupRestoreDataFormat = M4RuntimeStorageBackupRestoreDataFormat.LIBRARY47,
+    public val schemaUserVersion: Long,
+    public val restored: Boolean,
+    public val revokedResourceGrants: Long,
+    public val resourceEvidenceRequiringValidation: Long,
+)
+
+/** Wire values of M4RuntimeStorageBackupRestoreDataFormat. */
+@Serializable
+public enum class M4RuntimeStorageBackupRestoreDataFormat(public val wireValue: String) {
+    @SerialName("library47") LIBRARY47("library47"),
+    ;
+    public companion object {
+        private val BY_WIRE: Map<String, M4RuntimeStorageBackupRestoreDataFormat> =
+            values().associateBy(M4RuntimeStorageBackupRestoreDataFormat::wireValue)
+        /** Returns null for a wire value outside the frozen v1 schema. */
+        public fun fromWire(value: String): M4RuntimeStorageBackupRestoreDataFormat? = BY_WIRE[value]
     }
 }

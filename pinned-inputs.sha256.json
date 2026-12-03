@@ -1,17 +1,17 @@
 {
-  "harmonyPairedCore": "f9c06b68166fe71970b6b458d14fcddf0ca588cd",
+  "harmonyPairedCore": "7b9410da636e0589683396ffa0f9cb926132f7e5",
   "inputs": {
     "crates/reader-storage/tests/fixtures/library47-schema.sql": "c7b3bca4ecbe4ef44ab653b0620f45152022ee61fec4a7a758c2bc46e848c097",
-    "design/source-switch/source-switch.visual.json": "205de7f89121243e6ef4490f4863c6f4874e928a7eb5a66f52b41f0275c8d977",
-    "protocol/reader-command.schema.json": "0ba9a587929fe7612886bc54fd463ba1cea382cf9cb0a979b37e96c0cd7fbad0",
-    "protocol/reader-event.schema.json": "e0a79f46acfa62370dcc48311c03636e3b034c8e9207e6d176450bf65f45c695",
+    "design/source-switch/source-switch.visual.json": "15fcb934931e2715e7aa71f978ad4aed3787af578504b4d71b20da9323f8e3d7",
+    "protocol/reader-command.schema.json": "c20114fc57fd7124f08211fe83a4e749d65bebae106fc6ab5c472bdfa8630f95",
+    "protocol/reader-event.schema.json": "16e282f668fad668a2dcbea3dd2246af109ebef6241115bbecbc73dbdaa384db",
     "protocol/reader-runtime-config.schema.json": "7f80c3a548f71ab2b5d4415af83579f03c725cb0bec0fc72a1e7dc6e91368afa",
     "reader_ebook_runtime/fixtures/generate-m1-window.py": "dad21aeb7fab6e4c83caaecbb3513a696084646319710b978a16fbe4eb631d78",
-    "reader_ebook_runtime/manifest.json": "519c002186501c132d9cf1fa28b287021e894b5303d469eafeff28611faf5b59",
-    "scripts/core-dependency.json": "9ed0ba36d22e3cbfa3971a0b85ea7bc8d7500f13899dcc84c10634372a1489bd",
+    "reader_ebook_runtime/manifest.json": "eafbc266c8f60fdab3e3bd78ca0b72a03f166d2960ca7277e2dc749c1c5120cc",
+    "scripts/core-dependency.json": "3e143732de56fdf2ee7dc7f6fa356fb6519f28b013503ac2c483337b61c9a1c7",
     "scripts/generate-m1-ui.mjs": "036ed5d7e75f57db709e86b4bd67356a74d8aa37e40d6d786f357c4a645cba86",
     "scripts/generate-theme-tokens.mjs": "d1d45e180ea1392d9e2b9420d81abe5711ed91f69e8a8e79fbd81ec183a01ed5",
-    "theme/design-metrics.json": "aef9a0326a1730702c458ddb94e2746928e86fdc9676a64c90bec0aef5afb592",
+    "theme/design-metrics.json": "f6593b77aecc04dcca9bb7e28e4bd02ddca61ee963d2619a210fcd01f98cdc3b",
     "theme/icon-registry.json": "09bfc5ea8e27a07a636da6b689eb933f83e48e9e480b1f3812e4cbd9cffd0d53",
     "theme/icons/manga_image_unavailable.svg": "f80ae0083470362ea15ebb61875fc8492c12c98172f98139f06c355c33c2018c",
     "theme/icons/manga_ink.svg": "b1c64c879355fd212da0bdf2857d519b317bd4eb9f18d842b112f37a8e8ba82b",
@@ -39,8 +39,30 @@
     "theme/icons/tts_stop.svg": "8f40a30ec8e2f54c12101137397fb40beadc1cae1bdf05f1a6d100fbddf5803d",
     "theme/icons/tts_system_engine.svg": "2d118efa833f8109307d0aa2f27eb803ea14c4babffcffb0de6aab369a8546b0",
     "theme/icons/tts_timer.svg": "8f1f5d0fb6fbca54f9fdd358e8b7b26716307f235a35b2878b1c5280c1594340",
-    "theme/registry.json": "17339c9c8d876989575894e4a1f3c5a6b229cf72748d6398963c681820bda1df"
+    "theme/registry.json": "466660576f5b656a89ab26b99ed91ae54146b4fce195e920c57cc6ae27c6cc05"
   },
+  "manifestDrift": [
+    {
+      "actual": "466660576f5b656a89ab26b99ed91ae54146b4fce195e920c57cc6ae27c6cc05",
+      "declared": "a20a15a20d892c1e43e29fc340615b4d7c8fced53f91a387ea8c34d64eb7ada4",
+      "path": "theme/registry.json"
+    },
+    {
+      "actual": "15fcb934931e2715e7aa71f978ad4aed3787af578504b4d71b20da9323f8e3d7",
+      "declared": "205de7f89121243e6ef4490f4863c6f4874e928a7eb5a66f52b41f0275c8d977",
+      "path": "design/source-switch/source-switch.visual.json"
+    },
+    {
+      "actual": "3e615ce58a7e5632b5308017c0ebeab40420865ebb918ebcbaaa946f534a2551",
+      "declared": "e503873351a5fe1b88b10a76da833a78a564e0f853c8727444982a72b1f60de0",
+      "path": "theme/generated/android/ReaderThemeTokens.kt"
+    },
+    {
+      "actual": "3026ced26b53456e626d70600c933e28c0678277872f6ec694a8fb3214603448",
+      "declared": "ca03d976cff0f7305f967b072ae6791087b86b8f96f47fcfb42fd728e371798d",
+      "path": "theme/generated/ios/ReaderThemeTokens.swift"
+    }
+  ],
   "outputs": {
     "app/src/androidTest/assets/fixtures/m1-window.epub": {
       "sha256": "35efc3246026578c8f56ea227964bb05a5d7cd8d49ee0f7794221f9ab3a4481e",
@@ -175,7 +197,7 @@
       "source": "ui:reader_ebook_runtime/shell.html"
     },
     "app/src/main/java/com/reader/core/NativeCoreBridge.java": {
-      "sha256": "ee4e5180d332d81294907f86e2152ad1942e6eb13664397eb8626749dd9578fd",
+      "sha256": "0c84e39137da696a251aa7105e729b3a53f8c50ca2eb8e7821adc190386e1aa1",
       "source": "core:bindings/android/src/main/java/com/reader/core/NativeCoreBridge.java"
     },
     "app/src/main/java/com/reader/core/ReaderCoreAssetException.java": {
@@ -191,7 +213,7 @@
       "source": "core:bindings/android/src/main/java/com/reader/core/ReaderCoreLastError.java"
     },
     "app/src/main/java/com/reader/core/ReaderCoreRuntime.java": {
-      "sha256": "d178e79aa8fdf2e8be8015c918019dd69f6f2dd4abc4ace52d6300faf169bf72",
+      "sha256": "604b5ad5279c8d013b1fe1ffff449df2152068196e0f997d8e287f7d130b3f9f",
       "source": "core:bindings/android/src/main/java/com/reader/core/ReaderCoreRuntime.java"
     },
     "app/src/main/kotlin/com/reader/core/ReaderStorageProbe.kt": {
@@ -199,11 +221,11 @@
       "source": "core:bindings/android/src/main/kotlin/com/reader/core/ReaderStorageProbe.kt"
     },
     "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolModels.kt": {
-      "sha256": "ad5eba1c749a2ebe4c8486739ca2fe4e7b03a1a374dffabcca4fcf552e42bab1",
+      "sha256": "185d63a39ef88b6bec93a2c4708598863ae78bdf8e6c20659607669abaae3835",
       "source": "core:bindings/android/generated/ReaderProtocolModels.kt"
     },
     "app/src/main/kotlin/io/reader/rebuild/design/generated/ReaderDesignMetrics.kt": {
-      "sha256": "cbeb8ce17f57263786fd74e30276d6e1ecce8ae0b7214e1ed7de394b97e7a0dc",
+      "sha256": "80bdffe4c56e98105989192fb7b4aaba199f60c47bf814b191dc1242cc14181b",
       "source": "ui:theme/generated/android/ReaderDesignMetrics.kt"
     },
     "app/src/main/kotlin/io/reader/rebuild/design/generated/ReaderIconRegistry.kt": {
@@ -211,7 +233,7 @@
       "source": "ui:theme/generated/android/ReaderIconRegistry.kt"
     },
     "app/src/main/kotlin/io/reader/rebuild/design/generated/ReaderThemeTokens.kt": {
-      "sha256": "6f85cabc2ad5bec34121bb21f973f5619f3dc3f1c26db5b6a5aeebc72a75c3fb",
+      "sha256": "3e615ce58a7e5632b5308017c0ebeab40420865ebb918ebcbaaa946f534a2551",
       "source": "ui:theme/generated/android/ReaderThemeTokens.kt"
     },
     "app/src/test/resources/m1/hold_storage_write.py": {
@@ -240,8 +262,9 @@
     }
   },
   "pins": {
-    "core": "14fdd8f91549a30a7b7235088d3c524d128201d1",
-    "harmony": "0f3b468dcf95c3869b7f28f47cf5019a7c26b8ef",
-    "ui": "2f09c1855b043608f013da8df666714f387b60c3"
-  }
+    "core": "44f45c837c3670806444966f8d53dcc136a36203",
+    "harmony": "756a705881bb05725ff157491c3741c5d00417ec",
+    "ui": "00797043d3f992946fe196b23e62ef1e1fc5bb3c"
+  },
+  "uiRuntimeHarmonyCommit": "0f3b468dcf95c3869b7f28f47cf5019a7c26b8ef"
 }

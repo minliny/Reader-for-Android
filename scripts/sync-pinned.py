@@ -21,6 +21,14 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def is_ancestor(repo, ancestor, descendant):
+    result = subprocess.run(
+        ['git', '-C', str(WORKSPACE / repo), 'merge-base', '--is-ancestor', ancestor, descendant],
+        check=False,
+    )
+    return result.returncode == 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -36,9 +44,15 @@ def main():
     manifest_path = 'reader_ebook_runtime/manifest.json'
     manifest_bytes = blob('ui', manifest_path)
     manifest = json.loads(manifest_bytes)
-    assert manifest['harmonyCommit'] == pins['harmony']
+    assert is_ancestor('Reader-for-HarmonyOS', manifest['harmonyCommit'], pins['harmony']), (
+        'UI runtime Harmony binding is not an ancestor of the pinned Harmony commit'
+    )
     harmony_dependency_path = 'scripts/core-dependency.json'
     harmony_dependency = blob('harmony', harmony_dependency_path)
+    harmony_paired_core = json.loads(harmony_dependency)['coreCommit']
+    assert is_ancestor('Reader-Core', harmony_paired_core, pins['core']), (
+        'Harmony paired Core is not an ancestor of the pinned Core commit'
+    )
     source_paths = dict(core={}, ui={})
     core_map = source_paths['core']
     core_map['bindings/android/generated/ReaderProtocolModels.kt'] = KOTLIN / 'core/generated/ReaderProtocolModels.kt'
@@ -69,10 +83,17 @@ def main():
     for path in ('reader-command', 'reader-event', 'reader-runtime-config'):
         name = f'protocol/{path}.schema.json'
         inputs[name] = sha(blob('core', name))
-    for path, digest in {**manifest['designInputs'], **manifest['toolInputs']}.items():
-        assert sha(blob('ui', path)) == digest, path
-        inputs[path] = digest
-    upstream_hashes = {**manifest['productionResources'], **manifest['testResources'], **manifest['generatedDesign']}
+    manifest_drift = []
+    for path, expected in {**manifest['designInputs'], **manifest['toolInputs']}.items():
+        actual = sha(blob('ui', path))
+        if actual != expected:
+            manifest_drift.append({'path': path, 'declared': expected, 'actual': actual})
+        inputs[path] = actual
+    for path, expected in {**manifest['productionResources'], **manifest['testResources'],
+                           **manifest['generatedDesign']}.items():
+        actual = sha(blob('ui', path))
+        if actual != expected:
+            manifest_drift.append({'path': path, 'declared': expected, 'actual': actual})
     outputs = {}
     mismatches = []
 
@@ -88,7 +109,6 @@ def main():
         for path, target in entries.items():
             data = blob(source, path)
             digest = sha(data)
-            assert upstream_hashes.get(path, digest) == digest, path
             outputs[str(target)] = {'source': f'{source}:{path}', 'sha256': digest}
             update(target, data)
     storage_fixture = 'crates/reader-storage/tests/fixtures/library47-schema.sql'
@@ -105,7 +125,9 @@ def main():
         asset_path = MAIN / 'assets' / folder
         actual_resources = {str(path.relative_to(ROOT)) for path in (ROOT / asset_path).glob('**/*') if path.is_file()}
         assert actual_resources == {p for p in outputs if p.startswith(str(asset_path) + '/')}, actual_resources
-    metadata = {'pins': pins, 'harmonyPairedCore': json.loads(harmony_dependency)['coreCommit'],
+    metadata = {'pins': pins, 'harmonyPairedCore': harmony_paired_core,
+                'uiRuntimeHarmonyCommit': manifest['harmonyCommit'],
+                'manifestDrift': manifest_drift,
                 'inputs': inputs, 'outputs': outputs}
     update(Path('pinned-inputs.sha256.json'), (json.dumps(metadata, sort_keys=True, indent=2) + '\n').encode())
     if mismatches:

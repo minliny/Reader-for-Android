@@ -35,7 +35,6 @@ android {
     }
     buildTypes.configureEach { signingConfig = null }
     packaging.jniLibs.useLegacyPackaging = false
-    packaging.jniLibs.keepDebugSymbols.add("**/libreader_core_jni.so")
     sourceSets.getByName("main").jniLibs.srcDir(nativeOutput.dir("android-jni/libs"))
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -76,9 +75,11 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
     testImplementation("org.robolectric:robolectric:4.16.1")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
 }
 
 val pinnedInputs = tasks.register<Exec>("checkPinnedInputs") {

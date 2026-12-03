@@ -28,10 +28,8 @@ export READER_CORE_BUILD_INPUT_SNAPSHOT="$output/core-inputs-$mode.json"
 export READER_CORE_BUILD_IDENTITY_OUTPUT="$output/core-identity-$mode.json"
 node scripts/build-input-snapshot.mjs capture "$READER_CORE_BUILD_INPUT_SNAPSHOT"
 if [[ "$mode" == host ]]; then
-  cargo rustc --locked -p reader-ffi --lib --crate-type cdylib
-  lib="$CARGO_TARGET_DIR/debug/libreader_core.dylib"
-  bash bindings/android/tests/run-queued-jni-regression.sh "$lib" "$output/host-jni"
-  shasum -a 256 "$lib" "$output/host-jni/lib/libreader_core_jni.dylib"
+  bash "$root/scripts/build-host-jni.sh" "$core" "$output/host-jni" "$CARGO_TARGET_DIR"
+  shasum -a 256 "$output/host-jni/lib/libreader_core_jni.dylib"
 else
   : "${ANDROID_HOME:=$HOME/Library/Android/sdk}"
   export ANDROID_HOME ANDROID_NDK_HOME="$ANDROID_HOME/ndk/26.3.11579264"
@@ -43,10 +41,18 @@ else
   bash build-android-jni.sh
   lib="$output/android-jni/libs/arm64-v8a/libreader_core_jni.so"
   readelf=$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -path '*/bin/llvm-readelf' | head -1)
+  strip=$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -path '*/bin/llvm-strip' | head -1)
+  # Ship the release payload without local symbol/debug sections. Dynamic JNI
+  # exports and the complete ELF evidence remain available below.
+  "$strip" --strip-unneeded "$lib"
   "$readelf" -lW "$lib" | tee "$output/elf-load.txt"
   awk '$1=="LOAD"{found++; if ($NF != "0x4000") bad++} END {exit (found != 3 || bad)}' "$output/elf-load.txt"
   "$readelf" --dyn-syms -W "$lib" | awk '/flock@LIBC/ {print; found=1} END {exit !found}' \
     | tee "$output/elf-flock.txt"
+  "$readelf" --dyn-syms -W "$lib" \
+    | awk '/Java_com_reader_core_NativeCoreBridge_/ {print $NF}' \
+    | sort -u > "$output/jni-exports.txt"
+  [[ $(wc -l < "$output/jni-exports.txt" | tr -d ' ') == 26 ]]
   shasum -a 256 "$lib"
 fi
 node scripts/build-input-snapshot.mjs verify "$READER_CORE_BUILD_INPUT_SNAPSHOT"

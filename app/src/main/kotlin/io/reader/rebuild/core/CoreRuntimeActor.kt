@@ -33,7 +33,10 @@ import kotlinx.serialization.Serializable
 
 internal data class RequestIdentity(val runtimeId: UUID, val requestId: Long)
 
-internal class CoreRejected(val detail: ReaderM1Error) : Exception(detail.message)
+internal class CoreRejected(
+    val detail: ReaderM1Error,
+    val rawEvent: String? = null,
+) : Exception(detail.message)
 
 /** A page owns observation only. Its original operation owns settlement for the lifetime of the runtime. */
 internal class PageObservation<R>(private val publish: (Result<R>) -> Unit) {
@@ -315,7 +318,10 @@ internal class CoreRuntimeActor private constructor(
     }
 
     companion object {
-        private fun rejected(wire: String) = CoreRejected(ReaderProtocolJson.decodeFromString<ReaderM1ErrorEvent>(wire).error)
+        private fun rejected(wire: String) = CoreRejected(
+            ReaderProtocolJson.decodeFromString<ReaderM1ErrorEvent>(wire).error,
+            wire,
+        )
 
         suspend fun open(config: ReaderRuntimeConfig, host: HostCapabilities, report: (Throwable) -> Unit): CoreRuntimeActor {
             var opened: CoreRuntimeActor? = null

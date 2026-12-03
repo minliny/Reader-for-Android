@@ -15,6 +15,12 @@ public final class NativeCoreBridge {
     public static final int MAX_STORAGE_PROBE_OUTPUT_BYTES = 64 * 1024;
     /** `rc_storage_probe_v1` absolute data-directory bound. */
     public static final int MAX_STORAGE_PROBE_DIRECTORY_BYTES = 4096;
+    /** `rc_library_export_read_only_v1` output bound. */
+    public static final int MAX_LIBRARY_EXPORT_OUTPUT_BYTES = 28 * 1024 * 1024;
+    /** Core-owned password input bound for library export. */
+    public static final int MAX_LIBRARY_EXPORT_PASSWORD_BYTES = 1024;
+    /** `rc_library_backup_identity_v1` output bound. */
+    public static final int MAX_LIBRARY_BACKUP_IDENTITY_OUTPUT_BYTES = 64 * 1024;
 
     static {
         System.loadLibrary("reader_core_jni");
@@ -115,6 +121,27 @@ public final class NativeCoreBridge {
         return new String(nativeStorageProbe(directory), StandardCharsets.UTF_8);
     }
 
+    /** Read-only encrypted metadata export for the local Library47 directory. */
+    public static byte[] exportLibraryReadOnlyBytes(String dataDirectory, String password) {
+        byte[] directory = absolutePathUtf8(dataDirectory, "dataDirectory", MAX_STORAGE_PROBE_DIRECTORY_BYTES);
+        byte[] secret = utf8Strict(password, "password", false);
+        if (secret.length > MAX_LIBRARY_EXPORT_PASSWORD_BYTES) {
+            throw new IllegalArgumentException("password must be at most 1024 UTF-8 bytes");
+        }
+        return nativeLibraryExportReadOnly(directory, secret);
+    }
+
+    /** UTF-8 convenience view over {@link #exportLibraryReadOnlyBytes}. */
+    public static String exportLibraryReadOnly(String dataDirectory, String password) {
+        return new String(exportLibraryReadOnlyBytes(dataDirectory, password), StandardCharsets.UTF_8);
+    }
+
+    /** Read-only public library identity and writer fingerprint. */
+    public static String libraryBackupIdentity(String dataDirectory) {
+        byte[] directory = absolutePathUtf8(dataDirectory, "dataDirectory", MAX_STORAGE_PROBE_DIRECTORY_BYTES);
+        return new String(nativeLibraryBackupIdentity(directory), StandardCharsets.UTF_8);
+    }
+
     private static byte[] assetPathUtf8(String value, String field) {
         if (value == null) {
             throw new NullPointerException(field);
@@ -124,6 +151,14 @@ public final class NativeCoreBridge {
             throw new IllegalArgumentException(field + " must be non-empty UTF-8 without NUL");
         }
         return value.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static byte[] absolutePathUtf8(String value, String field, int maximumBytes) {
+        byte[] bytes = assetPathUtf8(value, field);
+        if (!value.startsWith("/") || bytes.length > maximumBytes) {
+            throw new IllegalArgumentException(field + " must be absolute and at most " + maximumBytes + " UTF-8 bytes");
+        }
+        return bytes;
     }
 
     public static native String pingSmoke();
@@ -259,6 +294,11 @@ public final class NativeCoreBridge {
             byte[] authorizedArchivePathUtf8, byte[] canonicalEntryUtf8, long maximumBytes);
 
     private static native byte[] nativeStorageProbe(byte[] dataDirectoryUtf8);
+
+    private static native byte[] nativeLibraryExportReadOnly(
+            byte[] dataDirectoryUtf8, byte[] passwordUtf8);
+
+    private static native byte[] nativeLibraryBackupIdentity(byte[] dataDirectoryUtf8);
 
     private static native byte[] nativeReadPreparedEntry(long handle, byte[] paramsJsonUtf8);
 

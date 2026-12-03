@@ -153,6 +153,16 @@ public final class ReaderCoreRuntime implements Closeable {
         return NativeCoreBridge.probeStorage(dataDirectory);
     }
 
+    /** Read-only encrypted metadata export for the local Library47 directory. */
+    public static byte[] exportLibraryReadOnlyBytes(String dataDirectory, String password) {
+        return NativeCoreBridge.exportLibraryReadOnlyBytes(dataDirectory, password);
+    }
+
+    /** Read-only public library identity and writer fingerprint. */
+    public static String libraryBackupIdentity(String dataDirectory) {
+        return NativeCoreBridge.libraryBackupIdentity(dataDirectory);
+    }
+
     /** Strict charset encoding in Core; returns bytes in the requested charset. */
     public static byte[] encodeText(String text, String charset, long maximumBytes) {
         return NativeCoreBridge.encodeText(text, charset, maximumBytes);
