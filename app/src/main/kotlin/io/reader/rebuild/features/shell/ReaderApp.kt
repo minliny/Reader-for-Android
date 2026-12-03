@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reader.core.protocol.BookshelfEntryData
+import com.reader.core.protocol.BookshelfGetParams
 import com.reader.core.protocol.M2SourceListParams
 import com.reader.core.theme.ReaderDesignMetrics
 import com.reader.core.theme.ReaderIconRegistry
@@ -56,6 +57,7 @@ import io.reader.rebuild.design.RecoveryNoticeState
 import io.reader.rebuild.design.TransientToastState
 import io.reader.rebuild.design.readerFeedbackEnabled
 import io.reader.rebuild.features.bookshelf.BookshelfContent
+import io.reader.rebuild.features.bookshelf.BookshelfMetadataEditor
 import io.reader.rebuild.features.detail.BookDetailScreen
 import io.reader.rebuild.features.library.BookReference
 import io.reader.rebuild.features.downloads.DownloadScreen
@@ -145,6 +147,7 @@ private fun ReaderProduct(
     var shelfFailure by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<BookReference?>(null) }
     var confirm by remember { mutableStateOf<BookReference?>(null) }
+    var editMetadata by remember { mutableStateOf<BookshelfEntryData?>(null) }
     var pendingImport by remember { mutableStateOf<String?>(null) }
     var importRunning by remember { mutableStateOf(false) }
     val colors = LocalReaderColors.current
@@ -235,6 +238,22 @@ private fun ReaderProduct(
         back()
     }
 
+    editMetadata?.let { book ->
+        BookshelfMetadataEditor(book, onDismiss = { editMetadata = null }) { patch ->
+            editMetadata = null
+            scope.launch {
+                readerResult {
+                    session.shelf.updateMetadata(BookshelfGetParams(book.sourceId, book.bookId), patch)
+                }.onSuccess {
+                    shelfGeneration++
+                    feedback("metadata", "书籍信息已更新")
+                }.onFailure {
+                    feedback("metadata", it.localizedMessage ?: "书籍信息更新失败")
+                }
+            }
+        }
+    }
+
     val coverBytes: suspend (String) -> ByteArray? = remember(session) { { url -> session.cover(url) } }
     CompositionLocalProvider(LocalCoverBytes provides coverBytes) {
         ReaderMessageOverlay(true, toast, notice, onVerify = { operation, expected, _ ->
@@ -254,7 +273,9 @@ private fun ReaderProduct(
             ReaderRouteMotion(route?.id, navigation.popping) {
                 val destination = route?.page
                 if (destination is Destination.Read) key(route.id) {
-                    val journey = remember(route.id) { ReadingJourney(session.core, session.local, session.online, session.switching) }
+                    val journey = remember(route.id) {
+                        ReadingJourney(session.core, session.local, session.online, session.switching, session.bookmarkOperations)
+                    }
                     if (destination.book.isManga()) {
                         MangaReadingScreen(destination.book, session.mangaReader(), ::back, ::feedback)
                     } else ReadingScreen(destination.book, destination.directory, destination.sources, journey, session.actions,
@@ -277,7 +298,8 @@ private fun ReaderProduct(
                                 onSettings = { navigate(Destination.Settings) },
                                 onImport = ::importBook,
                                 onCheckUpdates = { feedback("updates", "暂不支持自动检查更新") },
-                                onShelfData = { feedback("shelf-data", "本地备份与恢复暂未开放") },
+                                onShelfData = { feedback("shelf-data", "批量管理暂未开放") },
+                                onBackup = { navigate(Destination.Settings) },
                             )
                         }
                         if (importRunning) ReaderTaskProgress(ReaderTaskProgressState("正在导入所选文件", 0, 0, 1, 0))
@@ -286,11 +308,11 @@ private fun ReaderProduct(
                             onRetry = { if (it == shelfGeneration) shelfGeneration++ })
                         else BoxWithConstraints(Modifier.fillMaxSize()) {
                             val wide = maxWidth >= ReaderDesignMetrics.wideBreakpoint.dp
-                            BookshelfContent(rows, onBook = {
+                            BookshelfContent(rows, onEditMetadata = { editMetadata = it }, onBook = {
                                 val book = BookReference(it)
                                 if (wide) selected = book else navigate(Destination.Detail(book))
                             }, onRemove = { confirm = BookReference(it) }, side = selected?.let { book ->
-                                { BookDetailScreen(book, session.shelf, session.online,
+                                { BookDetailScreen(book, session.shelf, session.online, session.mangaReader(),
                                     { value, directory, sources -> navigate(Destination.Read(value, directory, sources)) },
                                     { navigate(Destination.Downloads(it)) }, { shelfGeneration++ }, ::feedback) }
                             }, onImport = ::importBook, onSearch = { navigate(Destination.Search) })
@@ -311,8 +333,15 @@ private fun ReaderProduct(
                                 session.sources.list(M2SourceListParams()).sources.associate { it.sourceId to it.name }
                             }) { navigate(Destination.Detail(it)) }
                             Destination.Sources -> SourceManagementScreen(session.sources, ::back, ::pick)
-                            Destination.Settings -> SettingsScreen(theme, appearance, shelfSort, keepAwake, onTheme, onAppearance, onSort, onKeepAwake)
+                            Destination.Settings -> SettingsScreen(
+                                theme, appearance, shelfSort, keepAwake, onTheme, onAppearance, onSort, onKeepAwake,
+                                m4 = session.m4,
+                                onPickDocument = ::pick,
+                                onFeedback = ::feedback,
+                                onShelfChanged = { shelfGeneration++ },
+                            )
                             is Destination.Detail -> BookDetailScreen(destination.book, session.shelf, session.online,
+                                session.mangaReader(),
                                 { value, directory, sources -> navigate(Destination.Read(value, directory, sources)) },
                                 { navigate(Destination.Downloads(it)) }, { shelfGeneration++ }, ::feedback)
                             is Destination.Downloads -> DownloadScreen(session.shelf, session.online, session.downloads,

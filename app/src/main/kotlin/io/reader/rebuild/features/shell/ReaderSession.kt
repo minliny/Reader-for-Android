@@ -11,11 +11,14 @@ import io.reader.rebuild.features.bookshelf.ShelfLibrary
 import io.reader.rebuild.features.downloads.DownloadCoordinator
 import io.reader.rebuild.features.downloads.DownloadJournal
 import io.reader.rebuild.features.manga.MangaReadingCoordinator
+import io.reader.rebuild.features.reading.BookmarkOperationCoordinator
+import io.reader.rebuild.features.reading.BookmarkOperationJournal
 import io.reader.rebuild.features.reading.OnlineReadingCoordinator
 import io.reader.rebuild.features.reading.ReadingSessionCoordinator
 import io.reader.rebuild.features.reading.SourceSwitchCoordinator
 import io.reader.rebuild.features.reading.SpeechSessionCoordinator
 import io.reader.rebuild.features.search.SearchCoordinator
+import io.reader.rebuild.features.settings.ReaderM4Coordinator
 import io.reader.rebuild.features.source.SourceManagementCoordinator
 import io.reader.rebuild.host.media.SpeechAndMediaHost
 import io.reader.rebuild.host.network.NetworkAndWebHost
@@ -43,9 +46,19 @@ internal class ReaderSession private constructor(
     val local = ReadingSessionCoordinator(core, files)
     val online = OnlineReadingCoordinator(core)
     val switching = SourceSwitchCoordinator(online)
+    val bookmarkOperations = BookmarkOperationCoordinator(
+        core, BookmarkOperationJournal(File(filesRoot, "bookmark-operations")),
+    )
     val search = SearchCoordinator(core)
     val sources = SourceManagementCoordinator(core, network)
     val downloads = DownloadCoordinator(online, DownloadJournal(File(filesRoot, "download-operations.json")))
+    val m4 = ReaderM4Coordinator(
+        core = core,
+        dataDirectory = runtime.directory,
+        originalsDirectory = File(filesRoot, "Documents/originals"),
+        appCacheDirectory = app.cacheDir,
+        journalDirectory = File(filesRoot, "M4/RestoreJournal"),
+    )
     private val speechOwner = lazy {
         SpeechSessionCoordinator(core, SpeechAndMediaHost(app, File(app.cacheDir, "SpeechAudio"), network::fetch))
     }
@@ -80,6 +93,18 @@ internal class ReaderSession private constructor(
         }
     }
 
+    suspend fun recoverStartup() {
+        runCatching { switching.recover() }.onFailure {
+            Log.w("Reader", "Source switch recovery is still pending", it)
+        }
+        runCatching { bookmarkOperations.recoverAll() }.onFailure {
+            Log.w("Reader", "Bookmark operation recovery is still pending", it)
+        }
+        runCatching { importer.recoverAll() }.onFailure {
+            Log.w("Reader", "Import recovery is still pending", it)
+        }
+    }
+
     companion object {
         suspend fun open(app: Application): ReaderSession {
             val files = app.filesDir
@@ -87,7 +112,7 @@ internal class ReaderSession private constructor(
             try {
                 val host = HostCapabilityRouter(SystemSurfaceHost(), network)
                 val runtime = LibraryRuntime.open(File(files, "Library"), host) { Log.e("Reader", "Core event failed", it) }
-                return ReaderSession(runtime, network, app)
+                return ReaderSession(runtime, network, app).also { it.recoverStartup() }
             } catch (failure: Throwable) {
                 network.close()
                 throw failure

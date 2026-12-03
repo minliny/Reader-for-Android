@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 internal class LibraryRuntime private constructor(
+    val directory: File,
     val core: CoreRuntimeActor,
     val observed: ReaderStorageProbe,
     val admitted: ReaderStorageProbe,
@@ -41,7 +42,7 @@ internal class LibraryRuntime private constructor(
                     val previous = before.observation.layout
                     if (before.observation.freshStorage) check(layout.layoutId == "reader-sqlite-47-remote")
                     else check(requireNotNull(previous).layoutId == layout.layoutId && previous.databaseIdentity == layout.databaseIdentity)
-                    LibraryRuntime(core, before, after, info)
+                    LibraryRuntime(directory.canonicalFile, core, before, after, info)
                 }
             } catch (failure: Throwable) {
                 opened?.close()

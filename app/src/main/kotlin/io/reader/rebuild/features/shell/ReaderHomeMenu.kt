@@ -32,6 +32,7 @@ internal fun ReaderHomeMenu(
     onCheckUpdates: () -> Unit = {},
     onShelfSettings: () -> Unit = onSettings,
     onShelfData: () -> Unit = {},
+    onBackup: () -> Unit = onSettings,
     initialOpen: Boolean = false,
 ) {
     var open by remember { mutableStateOf(initialOpen) }
@@ -46,7 +47,7 @@ internal fun ReaderHomeMenu(
                     Triple(ReaderIconRegistry.refresh, "检查更新", onCheckUpdates),
                     Triple(ReaderIconRegistry.download, "下载管理", onDownloads),
                     Triple(ReaderIconRegistry.settings, "书架设置", onShelfSettings),
-                    Triple(ReaderIconRegistry.storage, "书架数据管理", onShelfData),
+                    Triple(ReaderIconRegistry.storage, "书架数据管理", onBackup),
                 ).forEach { (icon, label, action) ->
                     TextButton(onClick = { open = false; action() }, Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
