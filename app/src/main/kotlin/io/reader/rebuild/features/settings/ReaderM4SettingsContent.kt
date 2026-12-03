@@ -132,9 +132,17 @@ internal fun ReaderM4SettingsContent(
         val currentPassword = requirePassword() ?: return
         start("正在恢复书架与本地原书") {
             val completion = coordinator.prepareAndRecover(document, currentPassword)
-            onShelfChanged()
+            if (completion.receipt.phase != ReaderM4RestorePhase.FAILED) onShelfChanged()
             val resources = completion.resources
             when {
+                completion.receipt.phase == ReaderM4RestorePhase.FAILED &&
+                    completion.receipt.failureCode == READER_M4_EXACT47_SOURCE_GROUPS_UNSUPPORTED ->
+                    onFeedback(
+                        "m4-restore",
+                        "备份包内含当前 Library47 无法表示的空书源分组；未改动现有书架与原书",
+                    )
+                completion.receipt.phase == ReaderM4RestorePhase.FAILED ->
+                    fail(IllegalStateException("恢复已终止：${completion.receipt.failureCode}"))
                 completion.receipt.phase == ReaderM4RestorePhase.ROLLED_BACK &&
                     completion.receipt.resourceRecoveryState ==
                     ReaderM4ResourceRecoveryState.VALIDATED ->
@@ -159,9 +167,17 @@ internal fun ReaderM4SettingsContent(
         val currentPassword = requirePassword() ?: return
         start("正在续办恢复记录") {
             val completion = coordinator.resumeAndRecover(currentPassword)
-            onShelfChanged()
+            if (completion.receipt.phase != ReaderM4RestorePhase.FAILED) onShelfChanged()
             val resources = completion.resources
             when {
+                completion.receipt.phase == ReaderM4RestorePhase.FAILED &&
+                    completion.receipt.failureCode == READER_M4_EXACT47_SOURCE_GROUPS_UNSUPPORTED ->
+                    onFeedback(
+                        "m4-resume",
+                        "恢复记录已终止：备份包内含 Library47 无法表示的空书源分组；未改动现有书架与原书",
+                    )
+                completion.receipt.phase == ReaderM4RestorePhase.FAILED ->
+                    fail(IllegalStateException("恢复已终止：${completion.receipt.failureCode}"))
                 completion.receipt.phase == ReaderM4RestorePhase.ROLLED_BACK &&
                     completion.receipt.resourceRecoveryState ==
                     ReaderM4ResourceRecoveryState.VALIDATED ->
@@ -370,6 +386,7 @@ internal fun ReaderM4SettingsContent(
 private fun ReaderM4RestoreJournal.summary(): String = buildString {
     append("阶段：${phase.wire}")
     commitStatus?.let { append(" · 父库状态：${it.wire}") }
+    failureCode?.let { append(" · 终止原因：$it") }
     val evidence = rollbackResourceEvidence
     if (evidence != null) {
         val evidenceState = when (resourceRecoveryState) {

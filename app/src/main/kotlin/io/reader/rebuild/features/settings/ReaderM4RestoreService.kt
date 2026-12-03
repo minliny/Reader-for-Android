@@ -5,10 +5,8 @@ import com.reader.core.protocol.M4LibraryPackageRestoreApplyParams
 import com.reader.core.protocol.M4LibraryPackageRestoreStatusDataStatus
 import com.reader.core.protocol.M4LibraryPackageRestoreStatusParams
 import com.reader.core.protocol.M4RuntimeStorageBackupRestoreParams
-import com.reader.core.protocol.ReaderErrorCode
 import io.reader.rebuild.core.CoreRejected
 import java.io.File
-import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -133,6 +131,9 @@ internal class ReaderM4RestoreService(
             }
             if (journal.phase == ReaderM4RestorePhase.ROLLBACK_SUPERSEDED) {
                 return@withContext ReaderM4RestoreReceipt.from(journal, resumed = false)
+            }
+            if (journal.phase == ReaderM4RestorePhase.FAILED) {
+                return@withContext ReaderM4RestoreReceipt.from(journal, resumed = true)
             }
             if (journal.rollbackRequested) {
                 return@withContext rollback(journal, password, failureCode = "RESTORE_ROLLBACK_RESUMED")
@@ -284,6 +285,9 @@ internal class ReaderM4RestoreService(
                 journal = committed(journal, reconciled)
                 return ReaderM4RestoreReceipt.from(journal, resumed = resumed, reconciledAfterLostTerminal = true)
             }
+            if (m4IsExact47SourceGroupRejection(failure)) {
+                return terminalFailure(journal, resumed)
+            }
             return rollback(journal, password, failureCode = failureCode(failure), cause = failure)
         }
     }
@@ -411,8 +415,7 @@ internal class ReaderM4RestoreService(
             try {
                 transport.backupCreate()
             } catch (failure: CoreRejected) {
-                if (failure.detail.code != ReaderErrorCode.INVALID_PARAMS ||
-                    failure.detail.details?.reason != "physicalBackupInvalid") {
+                if (!m4PhysicalBackupAllowsPortableFallback(failure)) {
                     throw failure
                 }
                 null
@@ -713,6 +716,26 @@ internal class ReaderM4RestoreService(
 
     private fun failureCode(error: Exception): String = m4ResourceFailureCode(error)
 
+    private fun terminalFailure(
+        journal: ReaderM4RestoreJournal,
+        resumed: Boolean,
+    ): ReaderM4RestoreReceipt {
+        val failed = journal.copy(
+            phase = ReaderM4RestorePhase.FAILED,
+            rollbackRequested = false,
+            commitStatus = null,
+            resourceRecoveryState = ReaderM4ResourceRecoveryState.NOT_REQUIRED,
+            resourceRecoveryTotal = 0,
+            resourceRecoveryFinalized = 0,
+            resourceRecoveryMetadataOnly = 0,
+            resourceRecoverySuperseded = 0,
+            rollbackResourceEvidence = null,
+            failureCode = READER_M4_EXACT47_SOURCE_GROUPS_UNSUPPORTED,
+        )
+        journalStore.write(failed)
+        return ReaderM4RestoreReceipt.from(failed, resumed = resumed)
+    }
+
     private fun validateOperationId(operationId: String) {
         if (!READER_M4_QUARANTINED_OPERATION.matches(operationId)) {
             throw ReaderM4ValidationException("RESTORE_OPERATION_ID")
@@ -723,48 +746,6 @@ internal class ReaderM4RestoreService(
             throw ReaderM4ValidationException("RESTORE_OPERATION_ID")
         }
     }
-}
-
-internal data class ReaderM4ResourceBatchResult(
-    val receipts: List<ReaderM4ResourceReceipt>,
-    val failures: List<ReaderM4ResourceBatchFailure> = emptyList(),
-    val failureCode: String? = null,
-)
-
-internal data class ReaderM4ResourceBatchFailure(
-    val bookId: String,
-    val code: String,
-)
-
-internal suspend fun collectM4ResourceBatch(
-    coverage: List<ReaderM4OriginalCoverage>,
-    restore: suspend (ReaderM4OriginalCoverage) -> ReaderM4ResourceReceipt,
-): ReaderM4ResourceBatchResult {
-    val receipts = ArrayList<ReaderM4ResourceReceipt>(coverage.size)
-    val failures = ArrayList<ReaderM4ResourceBatchFailure>(coverage.size)
-    var firstFailure: Exception? = null
-    for (item in coverage) {
-        try {
-            receipts += restore(item)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            if (firstFailure == null) firstFailure = failure
-            failures += ReaderM4ResourceBatchFailure(item.bookId, m4ResourceFailureCode(failure))
-        }
-    }
-    return ReaderM4ResourceBatchResult(
-        receipts,
-        failures,
-        firstFailure?.let(::m4ResourceFailureCode),
-    )
-}
-
-internal fun m4ResourceFailureCode(error: Exception): String = when (error) {
-    is CoreRejected -> error.detail.code.wireValue
-    is ReaderM4ValidationException -> "INVALID_RESPONSE"
-    is IOException -> "IO_ERROR"
-    else -> error.javaClass.simpleName
 }
 
 private fun defaultM4OriginalsDirectory(journalDirectory: File): File {

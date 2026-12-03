@@ -122,6 +122,7 @@ internal data class ReaderM4InspectionReceipt(
 internal enum class ReaderM4RestorePhase(val wire: String) {
     PREPARED("prepared"),
     COMMITTED("committed"),
+    FAILED("failed"),
     ROLLED_BACK("rolledBack"),
     ROLLBACK_SUPERSEDED("rollbackSuperseded");
 
@@ -186,6 +187,7 @@ internal data class ReaderM4RestoreJournal(
     val resourceRecoveryMetadataOnly: Int = 0,
     val resourceRecoverySuperseded: Int = 0,
     val rollbackResourceEvidence: ReaderM4RollbackResourceEvidence? = null,
+    val failureCode: String? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("schemaVersion", 1)
@@ -213,6 +215,7 @@ internal data class ReaderM4RestoreJournal(
             sourcePackageSha256?.let { put("sourcePackageSha256", it) }
         }
         .apply { commitStatus?.let { put("commitStatus", it.wire) } }
+        .apply { failureCode?.let { put("failureCode", it) } }
 
     companion object {
         fun parse(raw: String): ReaderM4RestoreJournal {
@@ -226,7 +229,7 @@ internal data class ReaderM4RestoreJournal(
                 "sourceOperationId", "sourcePackageSha256", "resourceRecoveryState",
                 "resourceRecoveryTotal", "resourceRecoveryFinalized",
                 "resourceRecoveryMetadataOnly", "resourceRecoverySuperseded",
-                "rollbackResourceEvidence",
+                "rollbackResourceEvidence", "failureCode",
             ))
             ReaderM4Json.requireInt(value, "schemaVersion").also {
                 if (it != 1) throw ReaderM4ValidationException("RESTORE_JOURNAL_SCHEMA")
@@ -268,6 +271,7 @@ internal data class ReaderM4RestoreJournal(
                 }
             }
             val phase = ReaderM4RestorePhase.parse(ReaderM4Json.requireString(value, "phase", 1, 32))
+            val failureCode = ReaderM4Json.optionalString(value, "failureCode", 1, 96)
             val createdAtUnixMillis = ReaderM4Json.requireLong(value, "createdAtUnixMillis", 1, Long.MAX_VALUE)
             val rollbackRequested = ReaderM4Json.optionalBoolean(value, "rollbackRequested") ?: false
             val commitStatus = ReaderM4Json.optionalString(value, "commitStatus", 1, 32)
@@ -335,6 +339,18 @@ internal data class ReaderM4RestoreJournal(
                     throw ReaderM4ValidationException("RESTORE_JOURNAL_ROLLED_BACK_STATUS")
                 }
             }
+            if (phase == ReaderM4RestorePhase.FAILED) {
+                if (failureCode == null) {
+                    throw ReaderM4ValidationException("RESTORE_JOURNAL_FAILURE_CODE")
+                }
+                if (resourceRecoveryState != ReaderM4ResourceRecoveryState.NOT_REQUIRED ||
+                    effectiveRecoveryTotal != 0 || resourceRecoveryFinalized != 0 ||
+                    resourceRecoveryMetadataOnly != 0 || resourceRecoverySuperseded != 0) {
+                    throw ReaderM4ValidationException("RESTORE_JOURNAL_FAILED_RECOVERY")
+                }
+            } else if (failureCode != null) {
+                throw ReaderM4ValidationException("RESTORE_JOURNAL_FAILURE_PHASE")
+            }
             return ReaderM4RestoreJournal(
                 operationId = operationId,
                 packageSha256 = packageSha256,
@@ -354,6 +370,7 @@ internal data class ReaderM4RestoreJournal(
                 resourceRecoveryMetadataOnly = resourceRecoveryMetadataOnly,
                 resourceRecoverySuperseded = resourceRecoverySuperseded,
                 rollbackResourceEvidence = rollbackResourceEvidence,
+                failureCode = failureCode,
             )
         }
     }
@@ -410,7 +427,7 @@ internal data class ReaderM4RestoreReceipt(
             rollbackBackupSha256 = journal.rollbackBackupSha256,
             resumed = resumed,
             reconciledAfterLostTerminal = reconciledAfterLostTerminal,
-            failureCode = failureCode,
+            failureCode = failureCode ?: journal.failureCode,
             rollbackKind = journal.rollbackKind,
             sourceOperationId = journal.sourceOperationId,
             sourcePackageSha256 = journal.sourcePackageSha256,

@@ -108,6 +108,7 @@ private fun ReaderSettingsSectionNavigation(
     Column(
         modifier = Modifier
             .fillMaxHeight()
+            .verticalScroll(rememberScrollState())
             .padding(
                 start = Metrics.screenInset.dp,
                 top = Metrics.screenInset.dp,
