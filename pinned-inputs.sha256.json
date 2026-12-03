@@ -3,8 +3,8 @@
   "inputs": {
     "crates/reader-storage/tests/fixtures/library47-schema.sql": "c7b3bca4ecbe4ef44ab653b0620f45152022ee61fec4a7a758c2bc46e848c097",
     "design/source-switch/source-switch.visual.json": "15fcb934931e2715e7aa71f978ad4aed3787af578504b4d71b20da9323f8e3d7",
-    "protocol/reader-command.schema.json": "c20114fc57fd7124f08211fe83a4e749d65bebae106fc6ab5c472bdfa8630f95",
-    "protocol/reader-event.schema.json": "16e282f668fad668a2dcbea3dd2246af109ebef6241115bbecbc73dbdaa384db",
+    "protocol/reader-command.schema.json": "d11342ef524bf1c05ebe7132dad5b8687377dbe9eaa033ec85b4319fba46a7e7",
+    "protocol/reader-event.schema.json": "28e5f6e816449c85fba071e1446b066a8b4a1e78a8eead19250e3758501cd1ab",
     "protocol/reader-runtime-config.schema.json": "7f80c3a548f71ab2b5d4415af83579f03c725cb0bec0fc72a1e7dc6e91368afa",
     "reader_ebook_runtime/fixtures/generate-m1-window.py": "dad21aeb7fab6e4c83caaecbb3513a696084646319710b978a16fbe4eb631d78",
     "reader_ebook_runtime/manifest.json": "eafbc266c8f60fdab3e3bd78ca0b72a03f166d2960ca7277e2dc749c1c5120cc",
@@ -220,8 +220,32 @@
       "sha256": "7d3792491a8193f4fe56efb7c8e65d4e7a459bdf7f9121e83e09c2330e27267c",
       "source": "core:bindings/android/src/main/kotlin/com/reader/core/ReaderStorageProbe.kt"
     },
+    "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolCommandParams.kt": {
+      "sha256": "edcf1051104c70d26b576d0b6ea390051d02900ee9f5dd751957ed97b6c40fe9",
+      "source": "core:bindings/android/generated/ReaderProtocolCommandParams.kt"
+    },
+    "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolM1.kt": {
+      "sha256": "88f4929d8975f1991f992de971e484cd4b69e5251bb27d218fc2c4339edb07d9",
+      "source": "core:bindings/android/generated/ReaderProtocolM1.kt"
+    },
+    "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolM2.kt": {
+      "sha256": "7780c79e66fb0df4e228a18fee0185afcd282e4aa3f1a7e8b48ea259e6402085",
+      "source": "core:bindings/android/generated/ReaderProtocolM2.kt"
+    },
+    "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolM2Models.kt": {
+      "sha256": "7b0d533da73e420c2d5cd3a65099f90efb0274d00a00a441a157067fa983929e",
+      "source": "core:bindings/android/generated/ReaderProtocolM2Models.kt"
+    },
+    "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolM3.kt": {
+      "sha256": "67a13c724e3ee90d3f8c1744c0a56b9600d6b0c4b03dcdadb43bcda5c39d7dbc",
+      "source": "core:bindings/android/generated/ReaderProtocolM3.kt"
+    },
+    "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolM4.kt": {
+      "sha256": "8c2c755c14550b3dff93b4e5d7bede8d7cab349c9f0e362bd2b596389023ee19",
+      "source": "core:bindings/android/generated/ReaderProtocolM4.kt"
+    },
     "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolModels.kt": {
-      "sha256": "185d63a39ef88b6bec93a2c4708598863ae78bdf8e6c20659607669abaae3835",
+      "sha256": "d304389a3bf1ceb0df83e9fbf41bd70128d556ae3455d6dc18ce820247c4f6eb",
       "source": "core:bindings/android/generated/ReaderProtocolModels.kt"
     },
     "app/src/main/kotlin/io/reader/rebuild/design/generated/ReaderDesignMetrics.kt": {
@@ -262,7 +286,7 @@
     }
   },
   "pins": {
-    "core": "44f45c837c3670806444966f8d53dcc136a36203",
+    "core": "1090e866b3f8ef67e9fe20ba152f3d89469da4b2",
     "harmony": "756a705881bb05725ff157491c3741c5d00417ec",
     "ui": "00797043d3f992946fe196b23e62ef1e1fc5bb3c"
   },

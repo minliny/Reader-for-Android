@@ -10,6 +10,8 @@ plugins {
 
 val nativeOutput = rootProject.layout.projectDirectory.dir(".build/native-m3")
 val nativeHostOutput = rootProject.layout.projectDirectory.dir(".build/native-m3-host")
+val readerApplicationId = providers.gradleProperty("readerApplicationId")
+    .getOrElse("io.reader.minliny.rebuild.android.dev")
 
 android {
     namespace = "io.reader.rebuild"
@@ -19,7 +21,7 @@ android {
     ndkVersion = "26.3.11579264"
 
     defaultConfig {
-        applicationId = "io.reader.minliny.rebuild.android.dev"
+        applicationId = readerApplicationId
         minSdk = 26
         targetSdk = 36
         versionCode = 1

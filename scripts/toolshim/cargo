@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+real_cargo=${READER_REAL_CARGO:?READER_REAL_CARGO must point at the real cargo binary}
+if [[ "${1:-}" != rustc || " $* " != *" -p reader-ffi "* || " $* " != *" --features bindgen "* ]]; then
+    exec "$real_cargo" "$@"
+fi
+
+args=()
+stripped=0
+while (( $# > 0 )); do
+    if [[ "$1" == --features && "${2:-}" == bindgen ]]; then
+        shift 2
+        stripped=$((stripped + 1))
+        continue
+    fi
+    args+=("$1")
+    shift
+done
+[[ "$stripped" == 1 ]]
+exec "$real_cargo" "${args[@]}"

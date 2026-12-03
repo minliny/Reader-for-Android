@@ -55,7 +55,16 @@ def main():
     )
     source_paths = dict(core={}, ui={})
     core_map = source_paths['core']
-    core_map['bindings/android/generated/ReaderProtocolModels.kt'] = KOTLIN / 'core/generated/ReaderProtocolModels.kt'
+    for name in (
+        'ReaderProtocolCommandParams',
+        'ReaderProtocolM1',
+        'ReaderProtocolM2',
+        'ReaderProtocolM2Models',
+        'ReaderProtocolM3',
+        'ReaderProtocolM4',
+        'ReaderProtocolModels',
+    ):
+        core_map[f'bindings/android/generated/{name}.kt'] = KOTLIN / f'core/generated/{name}.kt'
     for path in git('Reader-Core', 'ls-tree', '-r', '--name-only', pins['core'],
                     'bindings/android/src/main/java', 'bindings/android/src/main/kotlin').decode().splitlines():
         if path.rsplit('/', 1)[-1] == 'ReaderEventListener.kt':
