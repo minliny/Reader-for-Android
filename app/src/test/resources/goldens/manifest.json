@@ -1,8 +1,8 @@
 {
     "pins": {
-        "core": "14fdd8f91549a30a7b7235088d3c524d128201d1",
-        "ui": "2f09c1855b043608f013da8df666714f387b60c3",
-        "harmony": "0f3b468dcf95c3869b7f28f47cf5019a7c26b8ef"
+        "core": "44f45c837c3670806444966f8d53dcc136a36203",
+        "ui": "00797043d3f992946fe196b23e62ef1e1fc5bb3c",
+        "harmony": "756a705881bb05725ff157491c3741c5d00417ec"
     },
     "runtime": "Android API 35 / Robolectric 4.16.1 (MIT) / native Skia / zh-CN / mdpi",
     "rendering": "Production Compose/View content, Android Canvas to 1x ARGB_8888, exact pixels and SHA-256. Approved Android capture differs from iOS by system chrome, layout engines and symbols.",
@@ -16,8 +16,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "5c27e96a930730f0e03a81e5a6b2157f256b444cd5f656b305a4164df29dffc4",
-            "pngSHA256": "4723809c218708add4655458ae39b415c8609de7a154d4a02ed567cfcb68dc94"
+            "pixelSHA256": "0b328ba784c02151957ae765c1677470b5dbd38d67090875cdf20d886f158258",
+            "pngSHA256": "a338c1d5d87ad1be6361985e78022aac987b35a519217b48877ac2de184eeab9"
         },
         {
             "id": "message-page-loading",
@@ -28,8 +28,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "fc0094d6a9b106dd3b26c80305e05eadc49a7d71f4cb2263b05f5b93c5bc4ec4",
-            "pngSHA256": "6729601cb1777f10d94c873f3d3b79d8009532aff5c0a987574bd00d9d4c9cc5"
+            "pixelSHA256": "cb5aed1c42be5f06c25d5fcfcb23c93fb33754848681f7c2b8e3933e81c78cb5",
+            "pngSHA256": "dab738a05fae253e7e3a443c80475d9bfa22cf4b07220e7ab20b26805e1ee3e1"
         },
         {
             "id": "message-page-failed",
@@ -40,8 +40,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "732d78d57e4d97f2f423c18ba3796dd5005a0a9c85694934ac94be0771cd2874",
-            "pngSHA256": "5b4ac8b4812c8e780e3ab12636d0674a439e21d6fbf7f419e0ea7931389d53ab"
+            "pixelSHA256": "33b858eda167efe3d359b7824b74d18a73dcaf730dd29d2f37fd8176eab6678e",
+            "pngSHA256": "ca439e97f1492bcd48a03917c1c4de1662a10ad8428366473bcb0ba0e2c76318"
         },
         {
             "id": "message-confirmation",
@@ -52,8 +52,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "将 Material AlertDialog 窗口与其实际 dim 层合成。",
-            "pixelSHA256": "0d124b87e1b53671e76b6e8a88b89a11d0ed74f8e1ef3fa022ffa866e3cd0058",
-            "pngSHA256": "5894c026905414f3e1d08ff5eeca1d179e6a197c75ebcf8cea6d68151e391316"
+            "pixelSHA256": "bb33c96a0ede838c4a343771afcf90550bb447e833b5a93eab860b252ecd5648",
+            "pngSHA256": "025ee2cb58b8941a96a50907bb531539dce8752f8be7c17bb743d606d569dbb6"
         },
         {
             "id": "message-progress",
@@ -64,8 +64,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "a72535e278525e1d6ccd90271c23f675d93afe9735f3aab5da561e886ee6ab0a",
-            "pngSHA256": "ab3298556e8958bae9820e06fbf8a400a31a6a022a8e5d13851ea5e46a2cabdf"
+            "pixelSHA256": "2c3ee0541db1cf0d2eaac99542d365cfaf5af5344cafc0cdc4da9917912374c4",
+            "pngSHA256": "5992e33d08d3932c6f3252ae6b8b9fce7ba0e3d8aa0704b5ddcfaec8b4550dd3"
         },
         {
             "id": "shelf-day",
@@ -76,8 +76,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "0acc9fe14324b91561273fa8a0517e172c4a4f5bdcf0b1774d1beee01378ef20",
-            "pngSHA256": "940ee92017c6fda68362ec82b7e87187747135833899e1cd08314d1335d4583c"
+            "pixelSHA256": "b550c15b0adc21e08f42c3972ee502c8dc23f926cd0bf8df046db2915accf1a5",
+            "pngSHA256": "af8939b0ff33198a88a97db46e2848c6a5796f97fcc0d8d6e27ae727cdda4c30"
         },
         {
             "id": "shelf-night",
@@ -88,8 +88,8 @@
             "fontScale": 1.0,
             "theme": "night",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "69594d69804800acf7558ea11c8b283880c7faaa271d75fec3e23c4e9b9cdfe6",
-            "pngSHA256": "96a7176b6e07d21c1fb74376bb30e276774c865e46c21450c2221105cee68427"
+            "pixelSHA256": "8cecd9a62fcbdb753d1fc427db533ef0dcc566d743b750a182103c38972b6d03",
+            "pngSHA256": "2fd68f20a35af7229731489308f6fe78eb3d0c2eef4b9d97469a39e3d5cdb4ee"
         },
         {
             "id": "shelf-empty",
@@ -100,8 +100,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "bc81271fc0dfdeef7ff7da918143d3672d3b29abb2debbcd7683bcc067efc6ee",
-            "pngSHA256": "4d024f595f08bd27341d773436c86816bb44d59debcfe04fdde51bbda60e7d00"
+            "pixelSHA256": "90051eef148beabe8c126e20d490c99e2ba43cbde86401f54244032d74b17dba",
+            "pngSHA256": "afbbdecbf28272bea1219c7bbffdaa7d4f4e20cfede87dca058463fcc492c280"
         },
         {
             "id": "shelf-recovery",
@@ -112,8 +112,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "e5f81685cfcaa469aa9340915b9df49a42eebf5967ff5ec7de0dccdfb052449b",
-            "pngSHA256": "9477a97de599f0fd64411a78952e4c976c045361e4cf1961f05a9a2e27c9c560"
+            "pixelSHA256": "fc02814b00a9fa377ec5ba257f18c8734bae3bc9c3abb9303a1799a0d01b8f65",
+            "pngSHA256": "5bcf37ea348e65fc6ed16dff79776d57618545dfaa068b9d3684d82da9afb3c6"
         },
         {
             "id": "shelf-narrow-large",
@@ -124,8 +124,8 @@
             "fontScale": 1.4,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "3cbfbc190feacd01c43a62c628afa921b413ed38ffbe9159fe7e42d39bc8b48b",
-            "pngSHA256": "fba61b11122f9451587bd7c7dfb23bde8a437747688d0adacd9a727db61cdf1b"
+            "pixelSHA256": "ec307c39cf7c69e3dca6f060a843a5d48da61761cdbacdd87bab13fc5fee86ea",
+            "pngSHA256": "33301868a98853b1b7c5c817b8d1eecd9b967985f4ca0dccfa26a06a09294c1c"
         },
         {
             "id": "shelf-wide",
@@ -136,8 +136,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "a65ed87894b008ee6355df874438b9434a748cec5df039845e45d67eb57b4f0e",
-            "pngSHA256": "dba31b2767d28c556b2be46a103340809074d23c3afabd39a4f787869608cf07"
+            "pixelSHA256": "09f250a716a2b40e8d4174ca9eb9a03a2b5fedb54d6cc9c94ea48f81f08262aa",
+            "pngSHA256": "62fdeff74eaafdfe7f54773ff290fd10674c0e1ab5d8a63865e4ce80725b1bc0"
         },
         {
             "id": "shelf-cover-grid",
@@ -148,8 +148,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "401180ae53be93b841be7ea8ba7e24f8fc4e78989104257920f3fb3d02466a4c",
-            "pngSHA256": "d9b3c0e40113a7f8e5f520fe49c49644177f96aae4aae160e4cde8e4d6bfc02b"
+            "pixelSHA256": "284dd1fe145ada0d4f0e903d68555d31b7685e2ee5bf301744643ff0e0bfd7fc",
+            "pngSHA256": "c9e9b898707508c724997065819ac12494e968824f872baafc704e725395adcd"
         },
         {
             "id": "shelf-more-sheet",
@@ -160,8 +160,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "5d32f6345d3e4fcbd8763d253188eef3a1aa6e56d103d808362968825e40c62c",
-            "pngSHA256": "10774eba82201d72e1f2f0ecd1e92feb2eb07d523b7875df580660100473410f"
+            "pixelSHA256": "3911338db65cbe7e1115a222ad1e9086572d983d888f4b18343be67b4555c81f",
+            "pngSHA256": "3acada94a8fe564b31a246d0ab36d96c4b942e56a0e93c7329ed2300d66dcda2"
         },
         {
             "id": "book-detail",
@@ -172,8 +172,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "0d9e5c411e5b240b7462007df48814faf8028122f6f967a47fa5b4200ccc3cc4",
-            "pngSHA256": "b210b072da2597f01fcb5beb9e0d0be9eb6b4d3fabc1ab67d8ea4f0bf1d972a9"
+            "pixelSHA256": "d7d8d779054f8e848a1d0eb7a8ce61824133d08f4a037c7211531502607982ae",
+            "pngSHA256": "cc4975c5682524b4deeeade398e8c19478a237786410860b163a971192d3aaef"
         },
         {
             "id": "book-directory",
@@ -184,8 +184,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "9ef53b87b3870298e2c0ce1df62420d26d8f560ddc7ce2743c8625ebd82f046e",
-            "pngSHA256": "66c627e43750d5f9e856f1fdf3a6963b7e0b66b52c4828f6cf655e136e93f757"
+            "pixelSHA256": "28520a1dc4bcd4f8638d0a27da34ec0ce0f9741522e713e6aa07dae137dd0324",
+            "pngSHA256": "863b1dc9cd0765975025400ce6d47365f2677566ecf4676e932b5efb899ed9a7"
         },
         {
             "id": "reader-light",
@@ -196,8 +196,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "1681b669e075a7d5111c4270c78c0cf905312642a95962e87ffcf354f067c6a9",
-            "pngSHA256": "166ce0e3b63a67329a48f5991723eb619cc74c7aee0c7c4f9eafd94f7322227b"
+            "pixelSHA256": "4e4ae6726089f38d674688ea013e5a5c9421625a0221bab58297f07d660ee5f4",
+            "pngSHA256": "76bb30208f86ededf408774b752a0df70519d63a268582b03812a00cc17ee173"
         },
         {
             "id": "reader-dark",
@@ -208,8 +208,8 @@
             "fontScale": 1.0,
             "theme": "night",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "b037c3fbfc0980b249940cfb113f8583916b68924197a2832097bd52fd036e95",
-            "pngSHA256": "325cf6309481015415a46647539ded0f2f999ad8dcb037dfb2989f0e588c83df"
+            "pixelSHA256": "f4093f441d9c576d356873075caf994790a20fa4ec2cc62013a6e24d3a35c059",
+            "pngSHA256": "7074531d461ddb7f632b896b44d9a0096e235e46aa78d480e348de2ce9c8e4a8"
         },
         {
             "id": "reader-quick",
@@ -220,8 +220,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "f2e379ff3bbbf1af69224fd8095297ed8b26b785c6abe09556b5ff6eb4170cf1",
-            "pngSHA256": "6ce512368e1d72858528162345cd59c72787eaff0ee7432e43b0a83db4b12c02"
+            "pixelSHA256": "38ae1a6e0ab8b3fc26172845e4d0d69a8f2e88d55a42ba60aaa62ac293453984",
+            "pngSHA256": "4ff5dd142cacd159efb0cfae42c5428361de33709848c2b85c40ac58139aa9d0"
         },
         {
             "id": "reader-full",
@@ -232,8 +232,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "2a93eaf9ded5f75cf5d7ca3ff34e73b5b737ff0577787562ead7ea6c3f41fb85",
-            "pngSHA256": "00d281fa3124c31b00dab6491f7ba6ec70ddaf765fab9dcb6fdf5263f7a42a87"
+            "pixelSHA256": "6bf273d72b323985a79c072359c86efb7bdd221ab95392b5aa7c473c9025b2d6",
+            "pngSHA256": "a76ea3aaa6a21d7e6c7fa0f53120d6de2eda830648eaf2eef2d6e0d38f749a0a"
         },
         {
             "id": "reader-light-status",
@@ -244,8 +244,8 @@
             "fontScale": 1.0,
             "theme": "night",
             "platformDifference": "用真实 ReaderPaperFrame 固定 26dp 状态栏背景；系统状态栏图案和时钟由 Android 绘制。",
-            "pixelSHA256": "f593241f0da505f79d179c343693df92ed98dcc5ae9e7edeb7db3ff14a4b7edd",
-            "pngSHA256": "19848407225385222af0a0587857e7e5825b3df8b406750008c962863612c8b3"
+            "pixelSHA256": "7df40b2c485133c9295404d69c30a032087fe47fbe0a003f41d518a73fb7ace7",
+            "pngSHA256": "0c54e8634916f1fef3949c2b96dee8dc992a53234290418537614ba1f2da66b2"
         },
         {
             "id": "m2-global-search",
@@ -256,8 +256,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "3b1f3ac0ce295a325a0fd41ceeacb7cad4044ce5b18bea4d127f21333b227867",
-            "pngSHA256": "f38e790d433771524b1200caa1e4a4e96599e15dfda970f3976a9d4e5cd009d9"
+            "pixelSHA256": "537dcb4c060225ad678da67f700d8a74caaad71f2f979eb0badf0809fd4b0a4b",
+            "pngSHA256": "c84f4dfaa4dd104709a74ef554762c484d27deb18bbdd91c531c848435ad025f"
         },
         {
             "id": "m2-online-detail",
@@ -268,8 +268,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "4337921a3d2bb69cd3ff97134cd7d80c61e76d5457896a08d16af0bb6549b007",
-            "pngSHA256": "d12eeda0d87f9d43b4f6f243f5a0ca173536475ad74f859f775d6e683731f5c8"
+            "pixelSHA256": "23b85761d08fe9b7eb851781bbc99ed278ad3f970ec8c92f4feede59cf2b2122",
+            "pngSHA256": "0696fde314754b40e40b2ac8f831130d835659a709ae84ee02fddd4bad045b29"
         },
         {
             "id": "m2-source-switch",
@@ -280,8 +280,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "384da0ea64ddecef99dd0ee307b49d2d579b70ee4f308a8b1fafed7e42a1b528",
-            "pngSHA256": "9c845026bd00bd75d53d7c570142bed1fbc0fd193e6dfbe0d75627b35fb367d1"
+            "pixelSHA256": "c416aff7095480c7fbd704604d4f323e559c0deeb5ecb95c86195c75fd67079e",
+            "pngSHA256": "e9ef2aadcbee5291b1b1a9fb74a4686afa689be0338b34457b1795023f7b385f"
         },
         {
             "id": "m2-downloads",
@@ -292,8 +292,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "ebe69d9d8dccd5781829593df52c8ee284f0644a07fad00d0ce43565be4c192d",
-            "pngSHA256": "84d9839c72f71e8360004fbcd07cba70f11f2a90c8c07b8b0344901bf21335c4"
+            "pixelSHA256": "25e296760f689247e692f2976d3c5f6a663c614c6f5d47b35c31f03f4e71b1f8",
+            "pngSHA256": "176f6560bcb7214d05a3f4df8be8274a03254a58518ddfe76e2ff1558c1afcd2"
         },
         {
             "id": "m2-source-management",
@@ -304,8 +304,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "86bd7709e9c661ba1ec9fa80bb6115fa1ee88bb5671f140384937616ead8a98b",
-            "pngSHA256": "3235d1b360b4409ffdaa612846bb7d310e7a707c6e9f1ebf5bbb30f9aeb8e809"
+            "pixelSHA256": "01fdcbfe101861eecd2dfc49aa2c0ad5e2d06da9afe59e17c052441d297f4b44",
+            "pngSHA256": "dea44c2ca63d55b61deab24f672a6df1efa806b1ada3bdf22d9e4e7588b6f5d2"
         },
         {
             "id": "m2-source-report",
@@ -316,8 +316,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "df226839b43ab91aed97d66b8c1df84465eea0459deb9b2b1f0dcc5608beebe2",
-            "pngSHA256": "1772af02e706eac083a7f0589d549d3d67e39a7b8f1689eaa02fa94b11888365"
+            "pixelSHA256": "3b72ec9b10e863b31b1caf2b0199b680bdcc8f3fb9561285ad2f0a3a7019f5d4",
+            "pngSHA256": "8f605e4bd33c56cf52d576170ade2e0ed799cb1de9b5b5c1cbba21af9763e5b0"
         },
         {
             "id": "m2-source-report-detail",
@@ -328,8 +328,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "1159ff9b87148646aa47fd13524d0870264bc5544113dadae4791714a10e6f34",
-            "pngSHA256": "a2f86a6bd74b71558fd659a8daad84c0b79c8e609c51c970f0e7d014bd4f6cba"
+            "pixelSHA256": "4592f0230c736f5c1832b8f592c21a6269b44aee1fede37c7348bb0a087c03d0",
+            "pngSHA256": "1b45189fcf8af842e0d54d4ccf58644471ea01042ad98a7d8200e5629641c9c8"
         },
         {
             "id": "m2-subscription-diff",
@@ -340,8 +340,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "be5cf87dedac064cbaac6b4b38b40fc10fd71f7cb20577fe2096b958741e9aeb",
-            "pngSHA256": "4ef0951e392fc4b44b3783ff9baa7d31e230839503b9af78cfb984a95ca35b39"
+            "pixelSHA256": "e024543b8f420c62a17e401287e2a8234b1fe31173d6e0238dfeaeda5ffe3a9c",
+            "pngSHA256": "48ded530b531c066ddf1450c9d10fc475c02ad4d4e2ca56ffabd680da05be998"
         },
         {
             "id": "m2-source-login",
@@ -352,8 +352,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "生产 Android 浏览器顶底栏；内容槽为稳定离线正文。真实 WebView 与 Cookie 单独运行 instrumentation。",
-            "pixelSHA256": "1fe5bc2f6a184da1dea457eac77e712975194ecee7f7e8b2f405b3e11e3b66a6",
-            "pngSHA256": "87781627cc48a20fb79487ecf495ba3a02fde7c07eddcdb773eab4e045cef600"
+            "pixelSHA256": "5134e3c0687963f5ae66b5def5d3f2a91ef65b41cbc55b95b29099800ebf8813",
+            "pngSHA256": "6f66363cba8f0be9c44cae73d8584bdba31f76e870a9823425ae9ef936a6ed5e"
         },
         {
             "id": "m3-manga-reading",
@@ -364,8 +364,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "43a329682ab244046af468ac60b54a838dd2e83818d85b1cfc3eda8e6d50c81e",
-            "pngSHA256": "a6c7ae869e2e37d8b3a07fe5c48f7a21e28820ddc504b1fb98529db02cc137a9"
+            "pixelSHA256": "f3d4b82567f4839f5f9adf153adcc732a1530ce4a5977a4121eff1edb54ca308",
+            "pngSHA256": "bd47d6739d7fe130ef3b72cb340e3d5c47182bc1d6463d87da8ffe2e7244bb13"
         },
         {
             "id": "m3-manga-retry",
@@ -376,8 +376,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "2a682ff5bc61de827a09542aa9152ab0226fddc43b300d13277717a57c71b9df",
-            "pngSHA256": "0302d4c8c85052fd50b91b78705e35d7f8e2a51a35a1295a0616418fc59e2701"
+            "pixelSHA256": "91d037da588494d175c79bed6d794d9dd8a7141a88449f04531739962bbf43bb",
+            "pngSHA256": "ff5c7ffae28ca8131c3215662e648e6025b45d56a8b480d5bfe05728b172bead"
         },
         {
             "id": "m3-tts-capsule",
@@ -388,8 +388,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "09e23e0073e528e8536712f1c0dd3f2fe410aa7dd30b475581767ff1974de605",
-            "pngSHA256": "510adf7193e27dc14771a431bbfe54d12484b7b4741b8358377120d237ceaeff"
+            "pixelSHA256": "e39939f2d7813fa2ecc113dfc29a460710e902f14f3d9e4d44b9a3abd02db3f6",
+            "pngSHA256": "ed86f9f24ece03f5d0be6dff64a16f101bc1a9ff8f88301e2897699e2160662b"
         },
         {
             "id": "m3-tts-playback",
@@ -400,8 +400,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "d38b78243f66c4db30b1ab5c92a6e5073afa0c99fb4049d10cf7e29034378c24",
-            "pngSHA256": "ff3528f9a75904c0fcffc1fda2ef922e18f8537afa444eff29337af38afcf703"
+            "pixelSHA256": "aebcb1ee318dbc6e1da348d31fa96f228476a18eea31a92c93013eb104650cfa",
+            "pngSHA256": "cf014ad35d7ca63390828ad6ababd256b6efc954af1cb781b14f240a221794a5"
         },
         {
             "id": "m3-tts-engines",
@@ -412,8 +412,8 @@
             "fontScale": 1.0,
             "theme": "day",
             "platformDifference": "Android Material 3, Noto, system navigation and Android drawable semantics.",
-            "pixelSHA256": "297f725f1983fea592ace9ce6d7867fa89453c0e90cea25b91cf60732069fbeb",
-            "pngSHA256": "0c4b9bdd6d7a9b272d8f65a5374efffd392e75e9e2fb7162fa1bf91a7bb380e5"
+            "pixelSHA256": "c75315eef8e7b1190f7bf999485a793342e64012b2b7295c0c9020de28ead870",
+            "pngSHA256": "6ed96f566dd6add8ddf331c40e126f414afd253dd627a85813c4fad9bb2b101f"
         }
     ]
 }
