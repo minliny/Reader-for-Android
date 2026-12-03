@@ -45,6 +45,8 @@ class SystemDocumentPickerTest {
         check(context.packageName == "io.reader.minliny.rebuild.android.dev")
         val run = requireNotNull(InstrumentationRegistry.getArguments().getString("readerM1Run"))
         require(run.matches(Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}")))
+        val keepSeedOnFailure =
+            InstrumentationRegistry.getArguments().getString("readerM1KeepSeed") == "1"
         val dir = File(context.filesDir, "instrumentation-saf/$run")
         check(dir.mkdirs()) { "Use a new readerM1Run for the system picker test" }
         val name = "m1-saf-${UUID.randomUUID().toString().take(8)}.epub"
@@ -91,7 +93,13 @@ class SystemDocumentPickerTest {
             try { opened?.close() }
             finally {
                 runner.runOnMainSync { activity?.finish() }
-                if (!removed) resolver.delete(seeded, null, null)
+                if (!removed) {
+                    if (keepSeedOnFailure) {
+                        println("M1_SAF_SEED_RETAINED uri=$seeded name=$name")
+                    } else {
+                        resolver.delete(seeded, null, null)
+                    }
+                }
             }
         }
     }

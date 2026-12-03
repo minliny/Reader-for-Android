@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import struct
 from threading import Lock
+from urllib.parse import parse_qs, urlsplit
 import zlib
 
 
@@ -47,7 +48,9 @@ class MangaHandler(BaseHTTPRequestHandler):
             pass
 
     def do_GET(self):
-        path = self.path
+        target = urlsplit(self.path)
+        path = target.path
+        query = parse_qs(target.query)
         with self.lock:
             if path.startswith("/m3/manga/"):
                 self.requests[path] += 1
@@ -64,6 +67,45 @@ class MangaHandler(BaseHTTPRequestHandler):
         elif path == "/m3/manga/chapter":
             self.reply(200, "".join(f"<img src='/m3/manga/{name}.png'>" for name in ("small", "long", "budget")),
                        "text/html; charset=utf-8")
+        elif path.startswith("/m3/manga/activity/"):
+            parts = path.split("/")
+            if len(parts) == 6 and parts[5] in {"search", "detail", "toc", "chapter", "first.png", "second.png"}:
+                run = parts[4]
+                route = parts[5]
+                title = f"M3 Manga {run}"
+                base = f"/m3/manga/activity/{run}"
+                if route == "search":
+                    self.reply(200,
+                               f"<ul class='results'><li><span class='name'>{title}</span>"
+                               f"<span class='author'>Fixture Author</span>"
+                               f"<a class='detail' href='{base}/detail'>detail</a></li></ul>",
+                               "text/html; charset=utf-8")
+                elif route == "detail":
+                    self.reply(200,
+                               f"<h1>{title}</h1><p class='author'>Fixture Author</p>"
+                               f"<p class='intro'>Controlled manga fixture.</p>"
+                               f"<a class='toc' href='{base}/toc'>toc</a>",
+                               "text/html; charset=utf-8")
+                elif route == "toc":
+                    self.reply(200,
+                               f"<ol><li><a href='{base}/chapter'>First page</a></li></ol>",
+                               "text/html; charset=utf-8")
+                elif route == "chapter":
+                    self.reply(200,
+                               f"<img src='{base}/first.png'><img src='{base}/second.png'>",
+                               "text/html; charset=utf-8")
+                elif route == "first.png":
+                    if offline:
+                        self.reply(503, "controlled unavailable")
+                    else:
+                        self.reply(200, png(80, 320, 5), "image/png")
+                elif route == "second.png":
+                    if offline:
+                        self.reply(503, "controlled unavailable")
+                    else:
+                        self.reply(200, png(80, 900, 5), "image/png")
+                return
+            self.reply(404, "unknown activity fixture path")
         elif path == "/m3/manga/small.png":
             self.reply(200, png(80, 160, 5), "image/png")
         elif path == "/m3/manga/long.png":

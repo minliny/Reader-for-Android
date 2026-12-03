@@ -1,5 +1,7 @@
 package io.reader.rebuild
 
+import android.app.Application
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -11,17 +13,23 @@ import android.system.OsConstants
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.reader.core.protocol.M2BookTocParams
+import com.reader.core.protocol.BookshelfListParams
+import com.reader.core.protocol.BookshelfListParamsContentKind
+import com.reader.core.protocol.BookshelfRemoveParams
 import com.reader.core.protocol.M2SourceImportParams
+import com.reader.core.protocol.M2SourceDeleteParams
 import com.reader.core.protocol.M3MangaProgressGetParams
 import com.reader.core.protocol.M3MangaProgressUpdateParams
 import com.reader.core.protocol.ReaderErrorCode
 import com.reader.core.protocol.ReaderHostCapability
+import com.reader.core.protocol.ReaderM1
 import com.reader.core.protocol.ReaderM2
 import com.reader.core.protocol.ReaderM3
 import io.reader.rebuild.core.CoreRejected
 import io.reader.rebuild.core.HostCapabilityRouter
 import io.reader.rebuild.features.manga.MangaPageFrame
 import io.reader.rebuild.features.manga.MangaReadingCoordinator
+import io.reader.rebuild.features.shell.ReaderActivity
 import io.reader.rebuild.host.media.MangaPixelBudgetExceeded
 import io.reader.rebuild.host.network.NetworkAndWebHost
 import io.reader.rebuild.host.storage.LibraryRuntime
@@ -32,7 +40,9 @@ import java.net.URI
 import java.util.Properties
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
@@ -43,7 +53,9 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class NativeM3MangaTest {
+    private val runner = InstrumentationRegistry.getInstrumentation()
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val app = context.applicationContext as Application
     private val args = InstrumentationRegistry.getArguments()
     private val port = requireNotNull(args.getString("readerM3MangaPort")).toInt().also { require(it in 1024..65535) }
     private val run = requireNotNull(args.getString("readerM3MangaRun")).also { require(it.matches(Regex("[a-zA-Z0-9_-]{1,64}"))) }
@@ -160,6 +172,131 @@ class NativeM3MangaTest {
             check(readBack == current.progress)
             check(fixture("/test/state") == before)
             println("M3_ANDROID_MANGA_COLD writer=${saved.getProperty("pid")} reader=$pid pageId=${location.pageId} revision=$revision x=$x y=$y epoch=$previousEpoch->${current.progress.token.epoch} staleWrite=REJECTED refetch=0")
+        }
+    }
+
+    @Test fun activityShelfAdmissionRetryAndProgress() = runBlocking {
+        check(home.isDirectory || home.mkdirs())
+        val activityHost = File(home, "activity-host")
+        val fixtureBase = "$base/m3/manga/activity/$run"
+        val fixturePath = "/m3/manga/activity/$run"
+        val sourceId = fixtureBase
+        val bookId = "$fixtureBase/detail"
+        val title = "M3 Manga $run"
+        withAppLibrary(app, activityHost) { runtime ->
+            check(runtime.core.call(ReaderM2.sourceImport, M2SourceImportParams(
+                sourceId = sourceId, name = "M3 manga activity", baseUrl = fixtureBase,
+                bookSource = buildJsonObject {
+                    put("bookSourceUrl", fixtureBase)
+                    put("bookSourceName", "M3 manga activity")
+                    put("bookSourceType", 2)
+                    put("searchUrl", "$fixtureBase/search?q={{key}}")
+                    putJsonObject("ruleSearch") {
+                        put("bookList", "ul.results li")
+                        put("name", "span.name@text")
+                        put("author", "span.author@text")
+                        put("bookUrl", "a.detail@href")
+                    }
+                    putJsonObject("ruleBookInfo") {
+                        put("name", "h1@text")
+                        put("author", "p.author@text")
+                        put("intro", "p.intro@text")
+                        put("tocUrl", "a.toc@href")
+                    }
+                    putJsonObject("ruleToc") {
+                        put("chapterList", "ol li")
+                        put("chapterName", "a@text")
+                        put("chapterUrl", "a@href")
+                    }
+                    putJsonObject("ruleContent") { put("content", "tag.img@src") }
+                },
+            )).imported)
+        }
+        fixture("/test/online")
+        val ui = M3ActivityUi()
+        val activity = runner.startActivitySync(Intent(app, ReaderActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        var completed = false
+        try {
+            ui.waitForDescription("全局搜索", 60_000)
+            ui.clickDescription("全局搜索")
+            ui.setText("Manga")
+            ui.clickText("搜索")
+            ui.waitForText(title, 60_000)
+            ui.clickText(title)
+            ui.waitForText("加入书架", 60_000)
+            ui.clickText("加入书架")
+            ui.waitForText("已在书架", 60_000)
+            val admissionState = fixture("/test/state")
+            check(admissionState.contains("\"$fixturePath/first.png\": 1")) {
+                "Manga shelf admission did not fetch exactly one first-image receipt: $admissionState"
+            }
+            ui.pressBack()
+            ui.pressBack()
+            ui.waitForDescription("书架书籍：$title", 60_000)
+
+            fixture("/test/offline")
+            ui.clickDescription("书架书籍：$title")
+            ui.waitForText("继续阅读", 60_000)
+            ui.clickText("继续阅读")
+            ui.waitForDescriptionRegex(Regex("漫画第 1 页加载失败，原位重试"), 60_000)
+            fixture("/test/online")
+            ui.clickText("原位重试")
+            ui.waitForDescriptionRegex(Regex("漫画第 1 页已显示，滚动 \\d+%"), 60_000)
+            fixture("/test/offline")
+            ui.clickDescription("漫画下一页")
+            ui.waitForDescriptionRegex(Regex("漫画第 2 页加载失败，原位重试"), 60_000)
+            fixture("/test/online")
+            ui.clickText("原位重试")
+            ui.waitForDescriptionRegex(Regex("漫画第 2 页已显示，滚动 \\d+%"), 60_000)
+            ui.swipeUp()
+            val shown = ui.waitForDescriptionRegex(Regex("漫画第 2 页已显示，滚动 ([1-9]\\d*)%"), 20_000)
+            val savedPercent = requireNotNull(Regex("滚动 (\\d+)%").find(shown)).groupValues[1].toInt()
+            ui.clickDescription("保存漫画位置")
+            ui.waitForDescriptionRegex(Regex("漫画第 2 页已显示，滚动 \\d+%，位置已保存"), 30_000)
+            ui.clickDescription("退出漫画")
+            ui.waitForText("继续阅读", 30_000)
+            ui.clickText("继续阅读")
+            val reopened = ui.waitForDescriptionRegex(Regex("漫画第 2 页已显示，滚动 ([1-9]\\d*)%"), 60_000)
+            val reopenedPercent = requireNotNull(Regex("滚动 (\\d+)%").find(reopened)).groupValues[1].toInt()
+            check(abs(savedPercent - reopenedPercent) <= 4) {
+                "Saved and reopened manga scroll differ: $savedPercent vs $reopenedPercent"
+            }
+            completed = true
+            println("M3_ANDROID_MANGA_ACTIVITY strictAdmission=PASS retry=PASS saved=$savedPercent reopened=$reopenedPercent")
+        } finally {
+            fixture("/test/online")
+            runner.runOnMainSync { activity.finish() }
+            delay(1_000)
+            if (completed) withAppLibrary(app, activityHost) { runtime ->
+                val location = runtime.core.call(ReaderM3.readingProgressGetManga,
+                    M3MangaProgressGetParams(sourceId = sourceId, bookId = bookId)).location
+                checkNotNull(location) { "Saved manga progress is missing" }
+                check(location.y > 0.0 && location.pageOrdinalFallback == 1L)
+                val mangaShelf = runtime.core.call(ReaderM1.bookshelfList, BookshelfListParams(
+                    contentKind = BookshelfListParamsContentKind.MANGA,
+                    sourceId = sourceId,
+                    bookId = bookId,
+                ))
+                check(mangaShelf.total == 1L && mangaShelf.books.single().bookId == bookId)
+            }
+            var last: Throwable? = null
+            var cleaned = false
+            for (attempt in 0 until 20) {
+                val result = runCatching {
+                    withAppLibrary(app, activityHost) { runtime ->
+                        runtime.core.call(ReaderM1.bookshelfRemove, BookshelfRemoveParams(sourceId, bookId))
+                        runtime.core.call(ReaderM2.sourceDelete, M2SourceDeleteParams(listOf(sourceId)))
+                    }
+                }
+                if (result.isSuccess) {
+                    cleaned = true
+                    break
+                }
+                last = result.exceptionOrNull()
+                delay(250)
+            }
+            if (!cleaned) throw checkNotNull(last) { "Unable to clean M3 manga activity fixture" }
         }
     }
 

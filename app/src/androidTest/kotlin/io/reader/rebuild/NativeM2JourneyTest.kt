@@ -105,7 +105,7 @@ class NativeM2JourneyTest {
         hosted { core, network ->
             val sources = SourceManagementCoordinator(core, network)
             verifyHost(core)
-            val preview = sources.previewImport(core.http("$origin/seed").body)
+            val preview = sources.previewImport(requireNotNull(core.http("$origin/seed").body))
             check(preview.size == 2 && preview.all { it.existing == null })
             for (item in preview) check(sources.importSource(item) is M2RulesMutationReceiptSourceImport)
             check(sources.groups().groups.single { it.name == "Android 真机回环" }.let {
@@ -123,16 +123,16 @@ class NativeM2JourneyTest {
                     mode = M2SourceCheckRunParamsMode.SEARCH, sourceIds = listOf(source.id),
                     keyword = title, keywordOverride = true, levels = M2SourceCheckRunParamsLevelsItem.entries))
                 check(report.results.single().sourceId == source.id)
-                check(sources.reports(source.id).single().report.steps.map { it.level.wireValue } ==
+                check(requireNotNull(sources.reports(source.id).single().report).steps.map { it.level.wireValue } ==
                     listOf("L1", "L2", "L3", "L4", "L5"))
             }
             verifyLogin(core, sources, network)
             check(sources.clearLogin(alpha.id).clearedCount >= 1)
             check(sources.reports(alpha.id).isEmpty() && sources.reports(beta.id).isNotEmpty())
-            check(core.http("$origin/cookies", alpha.id).body.isEmpty())
+            check(core.http("$origin/cookies", alpha.id).body?.isEmpty() == true)
             val activeLogin = sources.beginLogin(alpha.id)
             check(sources.setEnabled(alpha.id, false) is M2RulesMutationReceiptSourceUpdate)
-            check(activeLogin.navigation.value.retired && core.http("$origin/cookies", alpha.id).body.isEmpty())
+            check(activeLogin.navigation.value.retired && core.http("$origin/cookies", alpha.id).body?.isEmpty() == true)
             check(sources.setEnabled(alpha.id, true) is M2RulesMutationReceiptSourceUpdate)
 
             val subscription = 8042L
@@ -285,7 +285,7 @@ class NativeM2JourneyTest {
 
     private suspend fun verifyHost(core: CoreRuntimeActor) {
         val encoded = core.call(ReaderM2.runtimeHostSmokeHttpExecute, M2HttpExecuteSmokeParams(params =
-            M2HostHttpRequest(url = "$origin/echo", method = "POST", body = "中文", charset = "GBK")))
+            M2HostHttpRequest(url = "$origin/echo", method = "POST", body = JsonPrimitive("中文"), charset = "GBK")))
         check(encoded.body == "d6d0cec4")
         val status = expectRejection { core.http("$origin/503") }
         check(status.detail.details?.host?.diagnostics?.code?.wireValue == "HTTP_ERROR") { status.detail.toString() }
@@ -329,9 +329,9 @@ class NativeM2JourneyTest {
             val scoped = core.call(ReaderM2.runtimeHostSmokeCookieGet, M2CookieGetSmokeParams(params =
                 M2HostCookieGetRequest(url = "$origin/cookies", sessionId = alpha.id))).cookies
             check(scoped.any { it.name == "browser_alpha" && it.value == "fromWeb" })
-            val echoed = core.http("$origin/cookies", alpha.id).body
+            val echoed = requireNotNull(core.http("$origin/cookies", alpha.id).body)
             check("fromCore=seed" in echoed && "browser_alpha=fromWeb" in echoed)
-            check(core.http("$origin/cookies", beta.id).body.isEmpty())
+            check(core.http("$origin/cookies", beta.id).body?.isEmpty() == true)
             val background = core.call(ReaderM2.runtimeHostSmokeWebViewEvaluateJavaScript,
                 M2WebViewEvaluateJavaScriptSmokeParams(params = M2HostWebViewEvaluateJavaScriptRequest(
                     document = M2HostWebViewDocumentUrl(url = "$origin/ready"), javaScript = "document.cookie",
@@ -351,7 +351,8 @@ class NativeM2JourneyTest {
                 while (session.view.javaScript("performance.timeOrigin") in setOf("null", pageTime)) delay(40)
             }
             network.finishLogin(session)
-            check(session.navigation.value.retired && "browser_alpha=fromWeb" in core.http("$origin/cookies", alpha.id).body)
+            check(session.navigation.value.retired &&
+                "browser_alpha=fromWeb" in requireNotNull(core.http("$origin/cookies", alpha.id).body))
             println("M2_NATIVE_LOGIN pid=${Process.myPid()} platformWebView=true hostToWeb=true webToOkHttp=true sourceIsolation=true backgroundProfileIsolated=true history=true reload=true browserFinished=true")
         } finally {
             network.revokeLogin(alpha.id)
@@ -391,7 +392,7 @@ class NativeM2JourneyTest {
         try {
             val runtime = LibraryRuntime.open(File(home, "library"), HostCapabilityRouter(SystemSurfaceHost(), network), errors::add)
             try {
-                check(runtime.info.buildIdentity.gitCommit == "14fdd8f91549a30a7b7235088d3c524d128201d1")
+                check(runtime.info.buildIdentity.gitCommit == "44f45c837c3670806444966f8d53dcc136a36203")
                 val layout = requireNotNull(runtime.admitted.observation.layout)
                 check(runtime.info.sqliteUserVersion == 47L && layout.layoutId == "reader-sqlite-47-remote")
                 println("M2_NATIVE_TARGET pid=${Process.myPid()} api=${Build.VERSION.SDK_INT} pageSize=${Os.sysconf(OsConstants._SC_PAGESIZE)}" +

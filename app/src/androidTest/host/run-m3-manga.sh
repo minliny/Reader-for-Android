@@ -10,7 +10,8 @@ fixture="$(cd "$(dirname "$0")" && pwd)/m3_manga_fixture.py"
 target="io.reader.minliny.rebuild.android.dev"
 runner="$target.test/androidx.test.runner.AndroidJUnitRunner"
 class="io.reader.rebuild.NativeM3MangaTest"
-[[ "$("$adb" -s "$serial" emu avd name | head -1 | tr -d '\r')" = Reader-XPLAT-M1-API35-16K ]]
+expected_avd="${READER_AVD_NAME:-reader16k_api36_arm64}"
+[[ "$("$adb" -s "$serial" emu avd name | head -1 | tr -d '\r')" = "$expected_avd" ]]
 [[ "$("$adb" -s "$serial" shell getconf PAGE_SIZE | tr -d '\r')" = 16384 ]]
 "$adb" -s "$serial" shell pm path "$target"
 "$adb" -s "$serial" shell pm path "$target.test"
@@ -48,8 +49,13 @@ phase() {
     grep -Fxq 'OK (1 test)' "$evidence/$name.log"
 }
 phase write writeTilesRetryBudgetAndPosition
+"$adb" -s "$serial" shell am force-stop "$target"
 phase cold readPositionInIndependentProcess
+"$adb" -s "$serial" shell am force-stop "$target"
+sleep 1
+phase activity activityShelfAdmissionRetryAndProgress
 grep -q 'M3_ANDROID_MANGA_TILE .*retry=PASS draw=PASS' "$evidence/write-markers.log"
 grep -q 'M3_ANDROID_MANGA_WRITE .*sourcePixelBudget=PASS scratchReclaim=PASS' "$evidence/write-markers.log"
 grep -q 'M3_ANDROID_MANGA_COLD .*staleWrite=REJECTED refetch=0' "$evidence/cold-markers.log"
-echo 'PASS Android M3 manga write and independent-process cold readback'
+grep -q 'M3_ANDROID_MANGA_ACTIVITY .*strictAdmission=PASS retry=PASS .*reopened=' "$evidence/activity-markers.log"
+echo 'PASS Android M3 manga write, independent-process cold readback, and Activity shelf/retry/progress'

@@ -169,7 +169,9 @@ internal data class SourceFixture(val origin: String, val name: String) {
           "loginUrl": "$base/login",
           "enabled": true,
           "searchUrl": "$base/search?q={{key}}",
+          "exploreUrl": "推荐::$base/search",
           "ruleSearch": {"bookList": "ul.results li", "name": "span.name@text", "author": "span.author@text", "bookUrl": "a.detail@href"},
+          "ruleExplore": {"bookList": "ul.results li", "name": "span.name@text", "author": "span.author@text", "bookUrl": "a.detail@href"},
           "ruleBookInfo": {"name": "h1@text", "author": "p.author@text", "tocUrl": "a.toc@href"},
           "ruleToc": {"chapterList": "ol.toc li", "chapterName": "a@text", "chapterUrl": "a@href"},
           "ruleContent": {"content": "article.content@text"}
@@ -202,7 +204,7 @@ internal suspend fun openM2(home: File): Pair<LibraryRuntime, NetworkAndWebHost>
         network.close()
         throw failure
     }
-    check(hosted.info.buildIdentity.gitCommit == "14fdd8f91549a30a7b7235088d3c524d128201d1")
+    check(hosted.info.buildIdentity.gitCommit == "44f45c837c3670806444966f8d53dcc136a36203")
     return hosted to network
 }
 

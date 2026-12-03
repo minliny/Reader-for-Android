@@ -37,7 +37,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal object NativeM1CoreProof {
     const val EPUB_SHA = "35efc3246026578c8f56ea227964bb05a5d7cd8d49ee0f7794221f9ab3a4481e"
-    const val CORE_PIN = "14fdd8f91549a30a7b7235088d3c524d128201d1"
+    const val CORE_PIN = "44f45c837c3670806444966f8d53dcc136a36203"
     const val LAYOUT = "reader-sqlite-47-remote"
     const val OTHER_SOURCE = "fixture-second-source"
     const val OTHER_CHAPTER = 3L

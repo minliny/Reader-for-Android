@@ -1,23 +1,34 @@
 package io.reader.rebuild
 
 import android.app.Activity
+import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Process
+import android.os.Looper
 import android.view.View
+import androidx.activity.ComponentActivity
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.lifecycle.ViewModelProvider
 import com.reader.core.protocol.M2HostHttpRequest
 import com.reader.core.protocol.M2HostHttpResponse
+import com.reader.core.protocol.BookshelfAddParams
+import com.reader.core.protocol.BookshelfRemoveParams
+import com.reader.core.protocol.M2BookTocParams
+import com.reader.core.protocol.M2SourceDeleteParams
+import com.reader.core.protocol.M2SourceImportParams
 import com.reader.core.protocol.M3HttpTtsPutParams
 import com.reader.core.protocol.M3TtsChapterRef
 import com.reader.core.protocol.M3TtsQueueState
 import com.reader.core.protocol.ReaderM3
+import com.reader.core.protocol.ReaderM1
+import com.reader.core.protocol.ReaderM2
 import io.reader.rebuild.core.CoreRuntimeActor
 import io.reader.rebuild.features.reading.ReaderSpeechEngine
 import io.reader.rebuild.features.reading.ReadingStyle
@@ -27,6 +38,7 @@ import io.reader.rebuild.features.reading.StaticLayoutReadingSurface
 import io.reader.rebuild.features.reading.TextScalarMap
 import io.reader.rebuild.features.reading.TextSurfaceChapter
 import io.reader.rebuild.features.shell.ReaderActivity
+import io.reader.rebuild.features.shell.ReaderActivityOwner
 import io.reader.rebuild.host.media.ReaderSpeechSessionService
 import io.reader.rebuild.host.media.SpeechAndMediaHost
 import io.reader.rebuild.host.network.HTTP_BYTES
@@ -34,11 +46,15 @@ import io.reader.rebuild.host.network.readBounded
 import io.reader.rebuild.host.storage.LibraryRuntime
 import io.reader.rebuild.host.system.SystemSurfaceHost
 import java.io.File
+import java.util.UUID
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.util.Base64
 import java.util.Locale
 import java.util.concurrent.Executor
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 import kotlin.coroutines.resume
@@ -51,6 +67,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -58,6 +77,7 @@ import org.junit.runner.RunWith
 class NativeM3SpeechTest {
     private val runner = InstrumentationRegistry.getInstrumentation()
     private val app = runner.targetContext
+    private val application = app.applicationContext as Application
     private val args = InstrumentationRegistry.getArguments()
 
     @Test fun systemRangesDriveNativeHighlightAndMedia3Commands() = runBlocking {
@@ -145,6 +165,169 @@ class NativeM3SpeechTest {
         }
     }
 
+    @Test fun activitySpeechControlsAndLifecycleRetire() = runBlocking {
+        val httpPort = requireNotNull(args.getString("readerSpeechHttpPort")).toInt()
+            .also { require(it in 1024..65535) }
+        val token = UUID.randomUUID().toString().replace("-", "").take(16)
+        val origin = "http://127.0.0.1:$httpPort"
+        val base = "$origin/text/$token"
+        val sourceId = base
+        val bookId = "$base/detail"
+        val title = "Speech Activity $token"
+        val home = createM3ActivityHome(application, "speech-activity", token)
+        val ui = M3ActivityUi()
+        withAppLibrary(application, File(home, "seed-host")) { runtime ->
+            val core = runtime.core
+            check(core.call(ReaderM2.sourceImport, M2SourceImportParams(
+                sourceId = sourceId, name = "Speech activity source", baseUrl = base,
+                bookSource = buildJsonObject {
+                    put("bookSourceUrl", base)
+                    put("bookSourceName", "Speech activity source")
+                    put("bookSourceType", 0)
+                    put("searchUrl", "$base/search?q={{key}}")
+                    putJsonObject("ruleSearch") {
+                        put("bookList", "ul.results li")
+                        put("name", "span.name@text")
+                        put("author", "span.author@text")
+                        put("bookUrl", "a.detail@href")
+                    }
+                    putJsonObject("ruleBookInfo") {
+                        put("name", "h1@text")
+                        put("author", "p.author@text")
+                        put("intro", "p.intro@text")
+                        put("tocUrl", "a.toc@href")
+                    }
+                    putJsonObject("ruleToc") {
+                        put("chapterList", "ol.toc li")
+                        put("chapterName", "a@text")
+                        put("chapterUrl", "a@href")
+                    }
+                    putJsonObject("ruleContent") { put("content", "article.content@text") }
+                },
+            )).imported)
+            core.call(ReaderM2.bookToc, M2BookTocParams(sourceId = sourceId, bookId = bookId, tocUrl = "$base/toc"))
+            check(core.call(ReaderM1.bookshelfAdd, BookshelfAddParams(
+                sourceId = sourceId, bookId = bookId, title = title, author = "Fixture Author", kind = "text",
+            )).bookId == bookId)
+        }
+        val activity = runner.startActivitySync(Intent(application, ReaderActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        var completed = false
+        var step = "shelf"
+        try {
+            ui.waitForDescription("书架书籍：$title", 60_000)
+            step = "detail"
+            ui.clickDescription("书架书籍：$title")
+            ui.waitForText("继续阅读", 60_000)
+            ui.clickText("继续阅读")
+            ui.waitForDescriptionPrefix("阅读页已载入：", 60_000)
+            val owner = ViewModelProvider(activity as ComponentActivity)[ReaderActivityOwner::class.java]
+            val speech = awaitValue { owner.library.value?.getOrNull()?.speech }
+            step = "open-controls"
+            ui.tapCenter()
+            ui.waitForDescription("展开阅读控制")
+            ui.clickDescription("展开阅读控制")
+            step = "open-speech"
+            ui.clickDescription("阅读控制：朗读")
+            val openPanel = ui.pointForDescription("打开朗读面板")
+            ui.tapPoint(openPanel)
+            ui.waitForDescription("朗读面板")
+            step = "start"
+            val playback = ui.pointForDescription("开始朗读")
+            val stopCollapsed = ui.pointForDescription("停止朗读")
+            val closeCollapsed = ui.pointForDescription("关闭朗读面板")
+            val exitReading = ui.pointForDescription("退出阅读")
+            ui.tapPoint(playback)
+            awaitValue { true.takeIf { speech.snapshot.value?.state == M3TtsQueueState.PLAYING } }
+            connect().use { controller ->
+                awaitValue { true.takeIf { controller.currentMediaItem != null && controller.playWhenReady } }
+                step = "playing"
+                awaitValue { true.takeIf { speech.snapshot.value?.currentSliceIndex == 0L } }
+                step = "pause"
+                ui.tapPoint(playback)
+                awaitValue { true.takeIf { speech.snapshot.value?.state == M3TtsQueueState.PAUSED } }
+                awaitValue { true.takeIf { !controller.playWhenReady } }
+                step = "resume"
+                ui.tapPoint(playback)
+                awaitValue { true.takeIf { speech.snapshot.value?.state == M3TtsQueueState.PLAYING } }
+                awaitValue { true.takeIf { controller.playWhenReady } }
+                step = "next"
+                ui.clickDescription("朗读下一段")
+                awaitValue { true.takeIf { speech.snapshot.value?.currentSliceIndex == 1L } }
+                step = "previous"
+                ui.clickDescription("朗读上一段")
+                awaitValue { true.takeIf { speech.snapshot.value?.currentSliceIndex == 0L } }
+                step = "rate"
+                ui.clickDescription("展开朗读设置")
+                ui.clickDescription("朗读语速 1.25 倍")
+                awaitValue { true.takeIf { speech.ratePercent.value == 125L } }
+                check(speech.snapshot.value?.state == M3TtsQueueState.PLAYING)
+                check(controller.playWhenReady) { "Changing the system TTS rate interrupted playback" }
+                step = "close-panel"
+                val expandedClose = ui.pointForDescription("关闭朗读面板")
+                ui.tapPoint(expandedClose)
+                delay(500)
+                check(speech.snapshot.value?.state == M3TtsQueueState.PLAYING)
+                check(controller.playWhenReady) { "Closing the speech panel interrupted playback" }
+                step = "reopen-panel"
+                ui.tapPoint(openPanel)
+                delay(500)
+                step = "stop"
+                ui.tapPoint(stopCollapsed)
+                awaitValue { true.takeIf { speech.snapshot.value == null } }
+                awaitValue { true.takeIf { controller.currentMediaItem == null } }
+                step = "restart"
+                ui.tapPoint(playback)
+                awaitValue { true.takeIf { controller.currentMediaItem != null && controller.playWhenReady } }
+                awaitValue { true.takeIf { speech.snapshot.value?.state == M3TtsQueueState.PLAYING } }
+                runCatching {
+                    val screenshot = runner.uiAutomation.takeScreenshot()
+                    File(application.cacheDir, "m3-speech-activity-restarted.png").outputStream().use {
+                        check(screenshot.compress(Bitmap.CompressFormat.PNG, 100, it))
+                    }
+                }
+                step = "leave"
+                ui.tapPoint(closeCollapsed)
+                delay(500)
+                ui.tapPoint(exitReading)
+                awaitValue { true.takeIf { controller.currentMediaItem == null } }
+            }
+            step = "complete"
+            completed = true
+            println("ANDROID_M3_ACTIVITY_TTS engine=system pauseResume=true prevNext=true rate=125(core) panelCloseKeepsPlayback=true leavePageRetired=true")
+        } finally {
+            if (!completed) {
+                println("M3_SPEECH_ACTIVITY_FAIL step=$step\n${ui.dump()}")
+                runCatching {
+                    val screenshot = runner.uiAutomation.takeScreenshot()
+                    File(application.cacheDir, "m3-speech-activity-failure.png").outputStream().use {
+                        check(screenshot.compress(Bitmap.CompressFormat.PNG, 100, it))
+                    }
+                }.onFailure { println("M3_SPEECH_SCREENSHOT_FAILED $it") }
+            }
+            runner.runOnMainSync { activity.finish() }
+            delay(1_000)
+            var last: Throwable? = null
+            var cleaned = false
+            for (attempt in 0 until 20) {
+                val result = runCatching {
+                    withAppLibrary(application, File(home, "cleanup-host")) { runtime ->
+                        runtime.core.call(ReaderM1.bookshelfRemove, BookshelfRemoveParams(sourceId, bookId))
+                        runtime.core.call(ReaderM2.sourceDelete, M2SourceDeleteParams(listOf(sourceId)))
+                    }
+                }
+                if (result.isSuccess) {
+                    cleaned = true
+                    break
+                }
+                last = result.exceptionOrNull()
+                delay(250)
+            }
+            deleteM3ActivityHome(application, home)
+            if (!cleaned) throw checkNotNull(last) { "Unable to clean M3 speech activity fixture" }
+        }
+    }
+
     private fun verifyHighlightedPixels(surface: StaticLayoutReadingSurface, width: Int, height: Int,
                                         highlight: io.reader.rebuild.features.reading.SpeechHighlight) {
         surface.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
@@ -166,29 +349,44 @@ class NativeM3SpeechTest {
 
     private suspend fun connect(): ConnectedController {
         val token = SessionToken(app, ComponentName(app, ReaderSpeechSessionService::class.java))
-        val future = MediaController.Builder(app, token).buildAsync()
-        return withTimeout(6_000) {
-            suspendCancellableCoroutine { continuation ->
-                continuation.invokeOnCancellation { future.cancel(true) }
-                future.addListener({
-                    try { continuation.resume(ConnectedController(future.get())) } catch (error: Throwable) {
-                        continuation.resumeWithException(error)
-                    }
-                }, Executor { it.run() })
+        return withContext(Dispatchers.Main.immediate) {
+            val future = MediaController.Builder(app, token).buildAsync()
+            withTimeout(6_000) {
+                suspendCancellableCoroutine { continuation ->
+                    continuation.invokeOnCancellation { future.cancel(true) }
+                    future.addListener({
+                        try { continuation.resume(ConnectedController(future.get())) } catch (error: Throwable) {
+                            continuation.resumeWithException(error)
+                        }
+                    }, Executor { it.run() })
+                }
             }
         }
     }
 
     private class ConnectedController(private val raw: MediaController) : AutoCloseable {
-        val mediaMetadata get() = raw.mediaMetadata
-        val playWhenReady get() = raw.playWhenReady
-        val currentMediaItem get() = raw.currentMediaItem
-        val canSeekPrevious get() = raw.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS)
-        fun pause() = raw.pause()
-        fun play() = raw.play()
-        fun seekToNext() = raw.seekToNext()
-        fun seekToPrevious() = raw.seekToPrevious()
-        override fun close() = raw.release()
+        val mediaMetadata get() = onMain { raw.mediaMetadata }
+        val playWhenReady get() = onMain { raw.playWhenReady }
+        val currentMediaItem get() = onMain { raw.currentMediaItem }
+        val canSeekPrevious get() = onMain { raw.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS) }
+        val playbackSpeed get() = onMain { raw.playbackParameters.speed }
+        fun pause() = onMain { raw.pause() }
+        fun play() = onMain { raw.play() }
+        fun seekToNext() = onMain { raw.seekToNext() }
+        fun seekToPrevious() = onMain { raw.seekToPrevious() }
+        override fun close() = onMain { raw.release() }
+
+        private fun <T> onMain(block: () -> T): T {
+            if (Looper.myLooper() == Looper.getMainLooper()) return block()
+            val outcome = AtomicReference<Result<T>>()
+            val latch = CountDownLatch(1)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                outcome.set(runCatching(block))
+                latch.countDown()
+            }
+            check(latch.await(5, TimeUnit.SECONDS)) { "Media3 main-thread call timed out" }
+            return outcome.get().getOrThrow()
+        }
     }
 
     private fun chapter(bookId: String, content: String) =

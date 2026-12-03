@@ -79,7 +79,7 @@ class M2CoordinatorTest {
                         sourceIds = listOf(source.id), keyword = M2_BOOK, keywordOverride = true,
                         levels = M2SourceCheckRunParamsLevelsItem.entries))
                     check(checked.results.single().sourceId == source.id)
-                    check(sources.reports(source.id).single().report.steps.map { it.level.wireValue } ==
+                    check(requireNotNull(sources.reports(source.id).single().report).steps.map { it.level.wireValue } ==
                         listOf("L1", "L2", "L3", "L4", "L5"))
                 }
                 val report = sources.clearLogin(first.id)

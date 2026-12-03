@@ -10,6 +10,9 @@ fixture="$(cd "$(dirname "$0")" && pwd)/loopback_fixture.py"
 target="io.reader.minliny.rebuild.android.dev"
 runner="$target.test/androidx.test.runner.AndroidJUnitRunner"
 class="io.reader.rebuild.NativeM2JourneyTest"
+page_size="$("$adb" -s "$serial" shell getconf PAGE_SIZE | tr -d '\r')"
+[[ "$page_size" = 16384 ]]
+printf 'M2_HOST_PREFLIGHT pageSize=%s\n' "$page_size" | tee "$evidence/preflight.log"
 "$adb" -s "$serial" shell pm path "$target"
 "$adb" -s "$serial" shell pm path "$target.test"
 python3 "$fixture" --port-file "$evidence/loopback-port.txt" >"$evidence/http.log" 2>&1 &
@@ -48,6 +51,7 @@ phase() {
     grep -Fxq 'OK (1 test)' "$evidence/$name.log"
 }
 phase write "$class" writeThroughRealAndroidHostAndCore
+"$adb" -s "$serial" shell am force-stop "$target"
 phase cold "$class" coldProcessRestoresExactSourceScalarAndOriginalDownload
 grep -q 'M2_NATIVE_HOST .*gbk=d6d0cec4 http503=true partial=131080 webEval=true' "$evidence/write-markers.log"
 grep -q 'M2_NATIVE_LOGIN .*hostToWeb=true webToOkHttp=true sourceIsolation=true' "$evidence/write-markers.log"

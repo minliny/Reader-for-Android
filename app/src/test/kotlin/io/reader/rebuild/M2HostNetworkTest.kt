@@ -31,7 +31,8 @@ class M2HostNetworkTest {
             val (library, network) = openM2(home)
             try {
                 val core = library.core
-                val encoded = core.http(M2HostHttpRequest(url = fixture.origin + "/host/echo", method = "POST", body = "中文", charset = "GBK"))
+                val encoded = core.http(M2HostHttpRequest(url = fixture.origin + "/host/echo", method = "POST",
+                    body = JsonPrimitive("中文"), charset = "GBK"))
                 check(encoded.body == "d6d0cec4")
                 val status = expectCoreFailure { core.http(M2HostHttpRequest(url = fixture.origin + "/host/503")) }
                 check(status.detail.details?.host?.diagnostics?.code?.wireValue == "HTTP_ERROR")
@@ -58,7 +59,7 @@ class M2HostNetworkTest {
                     M2CookieSetSmokeParams(params = M2HostCookieSetRequest(M2HostCookieRecord("m2", "first", path = "/"), url, "A")))
                 check(saved.stored)
                 check(core.http(M2HostHttpRequest(url = url, session = M2HostHttpSession("A"))).body == "m2=first")
-                check(core.http(M2HostHttpRequest(url = url, session = M2HostHttpSession("B"))).body.isEmpty())
+                check(core.http(M2HostHttpRequest(url = url, session = M2HostHttpSession("B"))).body?.isEmpty() == true)
                 val web = core.call(ReaderM2.runtimeHostSmokeWebViewEvaluateJavaScript,
                     M2WebViewEvaluateJavaScriptSmokeParams(params = M2HostWebViewEvaluateJavaScriptRequest(
                         document = M2HostWebViewDocumentHtml(body = "<title>M2 fixture WebView reply</title>"),

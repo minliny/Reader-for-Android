@@ -4,11 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Build
 import android.os.Process
-import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
-import android.view.InputDevice
-import android.view.MotionEvent
 import android.webkit.WebView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -220,18 +217,13 @@ class EbookWebViewTest {
             (origin[0] + surface.view.width * point.x).toFloat() to
                 (origin[1] + surface.view.height * point.y).toFloat()
         }
-        val started = SystemClock.uptimeMillis()
-        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val event = MotionEvent.obtain(started, SystemClock.uptimeMillis(), action, x, y, 0)
-            try {
-                event.source = InputDevice.SOURCE_TOUCHSCREEN
-                check(runner.uiAutomation.injectInputEvent(event, true))
-            } finally { event.recycle() }
-        }
+        println("M1_WEBVIEW_TAP_REQUEST pid=${Process.myPid()} x=${x.toInt()} y=${y.toInt()}" +
+            " width=${ui { surface.view.width }} height=${ui { surface.view.height }}")
         val received = awaitEvent("trusted native iframe tap", setOf("tap", "link", "failure"))
         check(received.kind == "tap" && received.value == JsonNull &&
             received.session == current.session && received.documentId == current.documentId &&
             received.layoutGeneration == current.layoutGeneration) { received.toString() }
+        println("M1_WEBVIEW_HOST_TAP pid=${Process.myPid()} x=${x.toInt()} y=${y.toInt()} accepted=true")
     }
 
     private suspend fun rejectRetiredMessages(surface: NativeSurface, old: List<SurfaceEvent>, current: SurfaceEvent) {
