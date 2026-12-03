@@ -303,6 +303,91 @@ class ReaderM4ContractTest {
     }
 
     @Test
+    fun sameLengthSourceWithDifferentShaStopsBeforeParsePersistAndFinalize() = runBlocking {
+        val source = File(temporary.newFolder("identity-originals"), "book.txt").apply {
+            writeText("mismatch")
+        }
+        val originalSha = "a".repeat(64)
+        assertNotEquals(originalSha, ReaderM4Files.sha256File(source))
+        val bookId = "local:$originalSha"
+        val journal = ReaderM4RestoreJournal(
+            operationId = "quarantined-v1-${UUID.randomUUID()}",
+            packageSha256 = "b".repeat(64),
+            rollbackBackupId = "c".repeat(32),
+            rollbackBackupSha256 = "d".repeat(64),
+            phase = ReaderM4RestorePhase.COMMITTED,
+            createdAtUnixMillis = 1,
+            commitStatus = ReaderM4ParentStatus.COMMITTED_CURRENT,
+            resourceRecoveryState = ReaderM4ResourceRecoveryState.PENDING,
+            resourceRecoveryTotal = 1,
+        )
+        val original = ReaderM4OriginalDescriptor(
+            bookId = bookId,
+            sha256 = originalSha,
+            byteLength = source.length(),
+            sourceFormat = "txt",
+            fileName = source.name,
+        )
+        val expectation = M4LocalBookOriginalExpectationData(
+            schemaVersion = 1,
+            original = M4LocalBookOriginalData(
+                schemaVersion = 1,
+                provenance = "rawBytes",
+                bookId = bookId,
+                sha256 = originalSha,
+                byteLength = source.length(),
+                sourceFormat = "txt",
+                fileName = source.name,
+            ),
+            basis = "e".repeat(64),
+        )
+        var statusCalls = 0
+        var parseCalls = 0
+        var persistCalls = 0
+        var finalizeCalls = 0
+        val fake = FakeTransport().apply {
+            resourceStatusHandler = { params ->
+                statusCalls++
+                M4LibraryResourceRestoreData(
+                    binding = params.binding,
+                    status = M4LibraryResourceRestoreDataStatus.MISSING,
+                    parentStatus = "current",
+                    originalExpectation = expectation,
+                )
+            }
+            importParseHandler = {
+                parseCalls++
+                error("identity mismatch must stop before parse")
+            }
+            resourcePersistHandler = {
+                persistCalls++
+                error("identity mismatch must stop before persist")
+            }
+            importFinalizeHandler = {
+                finalizeCalls++
+                error("identity mismatch must stop before finalize")
+            }
+        }
+        val journalDirectory = temporary.newFolder("identity-journal")
+        val journalStore = ReaderM4RestoreJournalStore(journalDirectory).also { it.write(journal) }
+        val service = ReaderM4ResourceRestoreService(
+            transport = fake,
+            stagingDirectory = temporary.newFolder("identity-staging"),
+            journalStore = journalStore,
+            resourceRecoveryStore = ReaderM4ResourceRecoveryStore(journalDirectory),
+        )
+
+        val receipt = service.restore(journal, ReaderM4OriginalCoverage(bookId, original), source)
+
+        assertEquals(ReaderM4ResourceOutcome.METADATA_ONLY, receipt.outcome)
+        assertEquals(bookId, receipt.bookId)
+        assertEquals(1, statusCalls)
+        assertEquals(0, parseCalls)
+        assertEquals(0, persistCalls)
+        assertEquals(0, finalizeCalls)
+    }
+
+    @Test
     fun preparedJournalIsWrittenBeforeApplyAndApplyReceiptIsDurable() = runBlocking {
         val packageBytes = packageBytes()
         val journalDirectory = temporary.newFolder("restore-journal")

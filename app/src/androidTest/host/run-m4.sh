@@ -8,13 +8,20 @@ evidence="${3:?Provide a new absolute evidence directory}"
 mkdir "$evidence"
 
 adb="${READER_ADB:-$HOME/Library/Android/sdk/platform-tools/adb}"
-target="io.reader.minliny.rebuild.android.dev"
+target="${READER_TARGET_PACKAGE:-io.reader.minliny.rebuild.android.dev}"
 runner="$target.test/androidx.test.runner.AndroidJUnitRunner"
 class="io.reader.rebuild.NativeM4JniTest"
 
 page_size="$("$adb" -s "$serial" shell getconf PAGE_SIZE | tr -d '\r')"
-[[ "$page_size" = 16384 ]]
-printf 'M4_HOST_PREFLIGHT pageSize=%s\n' "$page_size" | tee "$evidence/preflight.log"
+runtime_16k=false
+[[ "$page_size" = 16384 ]] && runtime_16k=true
+if [[ "${READER_REQUIRE_16K:-1}" = 1 && "$page_size" != 16384 ]]; then
+    printf 'Refusing page size %s; expected 16384 (set READER_REQUIRE_16K=0 for 4 KB functional testing)\n' \
+        "$page_size" >&2
+    exit 1
+fi
+printf 'M4_HOST_PREFLIGHT pageSize=%s runtime16KB=%s target=%s\n' \
+    "$page_size" "$runtime_16k" "$target" | tee "$evidence/preflight.log"
 "$adb" -s "$serial" shell pm path "$target"
 "$adb" -s "$serial" shell pm path "$target.test"
 
@@ -35,12 +42,13 @@ phase() {
         /usr/bin/time -p "$adb" -s "$serial" shell am instrument -w -r \
             -e readerM4Run "$run" \
             -e readerM4Phase "$test_phase" \
+            -e readerTargetPackage "$target" \
             -e class "$class#$method" \
             "$runner"
     ) 2>&1 | tee "$evidence/$name.log" || status=$?
     "$adb" -s "$serial" shell "logcat -d -T '$since' -v threadtime -s System.out:I AndroidRuntime:E" \
         >"$evidence/$name-logcat.log"
-    awk '/M4_NATIVE_(TARGET|IDENTITY|EXPORT|REJECT|ROLLBACK|RESTORE|LOST_ACK|COLD) pid=/' \
+    awk '/M4_NATIVE_(TARGET|IDENTITY|EXPORT|REJECT|ROLLBACK|RESTORE|SOURCE_GROUPS|LOST_ACK|COLD) pid=/' \
         "$evidence/$name.log" "$evidence/$name-logcat.log" | tee "$evidence/$name-markers.log"
     [[ "$status" = 0 ]]
     grep -Fxq 'OK (1 test)' "$evidence/$name.log"
@@ -54,7 +62,7 @@ printf 'M4_HOST_CHECKPOINT path=%s run=%s\n' "$checkpoint" "$run" | tee -a "$evi
 printf 'M4_HOST_FORCE_STOP package=%s\n' "$target" | tee -a "$evidence/preflight.log"
 phase cold cold coldResumeAfterLostApplyAckInIndependentProcess
 
-grep -q 'M4_NATIVE_TARGET .*package=io.reader.minliny.rebuild.android.dev abi64=true abi=1 core=44f45c83[0-9a-f]* dirty=false .*physicalBackup=true physicalRestore=true' \
+grep -q "M4_NATIVE_TARGET .*package=$target abi64=true abi=1 core=1090e866b3f8ef67e9fe20ba152f3d89469da4b2 dirty=false .*physicalBackup=true physicalRestore=true" \
     "$evidence/write-markers.log"
 grep -q 'M4_NATIVE_IDENTITY .*libraryChars=32 writerChars=64 writerLowerHex=true' \
     "$evidence/write-markers.log"
@@ -62,19 +70,23 @@ grep -q 'M4_NATIVE_EXPORT .*books=1 .*originals=1 .*sha=[0-9a-f]\{64\}' \
     "$evidence/write-markers.log"
 grep -q 'M4_NATIVE_REJECT .*wrongPassword=REJECTED corruptPackage=REJECTED shelfSame=true originalSame=true progressSame=true' \
     "$evidence/write-markers.log"
-grep -q 'M4_NATIVE_ROLLBACK .*physicalCreate=rejected code=INVALID_PARAMS reason=physicalBackupInvalid fallback=portable backupCreate=1 backupRestore=0 storageExport=1 storageApply=1 restoreApply=1 restoreApplyDelegated=0 phase=rolledBack recovery=complete shelfSame=true originalSame=true progressSame=true' \
+grep -q 'M4_NATIVE_ROLLBACK .*physicalCreate=true physicalBackupId=[0-9a-f]\{32\} physicalBackupSha=[0-9a-f]\{64\} physicalReceipt=0600 backupDir=0700 pending=false backupCreate=1 backupRestore=1 storageExport=0 storageApply=0 restoreApply=1 restoreApplyDelegated=0 phase=rolledBack rollbackKind=physical recovery=notRequired shelfSame=true originalSame=true progressSame=true' \
     "$evidence/write-markers.log"
-grep -q 'M4_NATIVE_RESTORE .*target=resources .*statusBeforeApply=true apply=committedCurrent resourceStatus=true parse=true persist=true finalize=true outcome=finalized recovery=complete' \
+grep -q 'M4_NATIVE_RESTORE .*target=resources .*statusBeforeApply=true apply=committedCurrent quarantine=true resourceStatus=true parse=true persist=true finalize=true outcome=finalized recovery=complete' \
     "$evidence/write-markers.log"
-grep -q 'M4_NATIVE_RESTORE .*target=metadata-only .*statusBeforeApply=true apply=committedCurrent resourceStatus=true metadataOnly=true missingBookState=metadataOnly' \
+grep -q 'M4_NATIVE_RESTORE .*target=metadata-only .*statusBeforeApply=true apply=committedCurrent quarantine=true resourceStatus=true metadataOnly=true missingBookState=metadataOnly' \
+    "$evidence/write-markers.log"
+grep -q 'M4_NATIVE_SOURCE_GROUPS .*code=INTERNAL category=STORAGE_FAILURE reason=SOURCE_GROUPS_UNSUPPORTED_BY_EXACT_LIBRARY47 phase=failed failure=SOURCE_GROUPS_UNSUPPORTED_BY_EXACT_LIBRARY47 backupCreate=1 backupRestore=0 shelfSame=true originalSame=true progressSame=true incomingVisible=false' \
     "$evidence/write-markers.log"
 grep -q 'M4_NATIVE_LOST_ACK .*journal=prepared core=committedCurrent applyCalls=1 statusFaulted=true' \
     "$evidence/write-markers.log"
 grep -q 'M4_NATIVE_COLD .*resume=committedCurrent applyCalls=0 statusCalls=[1-9][0-9]* resources=finalized duplicate=false shelfSame=true originalSame=true' \
     "$evidence/cold-markers.log"
 
-printf '%s\n' 'PHYSICAL_ROLLBACK status=NOT_RUN reason=pinned_core_hard_link_denied_on_android_untrusted_app' \
+printf '%s\n' 'PHYSICAL_ROLLBACK status=PASS receipt=0600 backupDir=0700 pending=false' \
     | tee -a "$evidence/preflight.log"
-printf '%s\n' 'PORTABLE_ROLLBACK status=PASS fallbackReason=physicalBackupInvalid' \
+printf '%s\n' 'FORWARD_RESTORE status=PASS class=committedCurrent quarantineRestoredRules=true' \
     | tee -a "$evidence/preflight.log"
-echo 'PASS Android M4 real JNI export, portable rollback, four-stage restore and independent-process resume; physical rollback NOT_RUN'
+printf '%s\n' 'SOURCE_GROUPS_EXACT47 status=PASS code=INTERNAL category=STORAGE_FAILURE reason=SOURCE_GROUPS_UNSUPPORTED_BY_EXACT_LIBRARY47 phase=failed backupRestore=0' \
+    | tee -a "$evidence/preflight.log"
+echo 'PASS Android M4 real JNI export, physical rollback, exact47 forward restore, four-stage restore and independent-process resume'

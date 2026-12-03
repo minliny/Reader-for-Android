@@ -4,57 +4,18 @@ import android.os.Process
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.reader.core.NativeCoreBridge
-import com.reader.core.protocol.BookshelfGetParams
-import com.reader.core.protocol.CoreInfoData
-import com.reader.core.protocol.CoreStorageFormatInfoFormat
-import com.reader.core.protocol.ImportLocalBookFinalizeData
-import com.reader.core.protocol.M4LibraryPackageInspectData
-import com.reader.core.protocol.M4LibraryPackageInspectParams
-import com.reader.core.protocol.M4LibraryPackageRestoreApplyData
-import com.reader.core.protocol.M4LibraryPackageRestoreApplyParams
-import com.reader.core.protocol.M4LibraryPackageRestoreStatusData
-import com.reader.core.protocol.M4LibraryPackageRestoreStatusDataStatus
-import com.reader.core.protocol.M4LibraryPackageRestoreStatusParams
-import com.reader.core.protocol.M4LibraryResourceRestoreData
-import com.reader.core.protocol.M4LibraryResourceRestoreStatusParams
-import com.reader.core.protocol.M4RuntimeStorageBackupCreateData
-import com.reader.core.protocol.M4RuntimeStorageBackupRestoreData
-import com.reader.core.protocol.M4RuntimeStorageBackupRestoreParams
-import com.reader.core.protocol.M4ImportLocalBookRollbackToken
-import com.reader.core.protocol.ReaderM1
-import com.reader.core.protocol.TextReadingProgressGetParams
-import io.reader.rebuild.core.CoreRejected
-import io.reader.rebuild.features.bookshelf.LocalImportCoordinator
-import io.reader.rebuild.features.bookshelf.ShelfLibrary
-import io.reader.rebuild.features.reading.ReadingSessionCoordinator
-import io.reader.rebuild.features.settings.CoreReaderM4Transport
-import io.reader.rebuild.features.settings.ReaderM4Coordinator
-import io.reader.rebuild.features.settings.ReaderM4Files
-import io.reader.rebuild.features.settings.ReaderM4ParentStatus
-import io.reader.rebuild.features.settings.ReaderM4PendingException
-import io.reader.rebuild.features.settings.ReaderM4ResourceOutcome
-import io.reader.rebuild.features.settings.ReaderM4ResourceParseData
-import io.reader.rebuild.features.settings.ReaderM4ResourceParseParams
-import io.reader.rebuild.features.settings.ReaderM4ResourcePersistParams
-import io.reader.rebuild.features.settings.ReaderM4ResourcePhase
-import io.reader.rebuild.features.settings.ReaderM4ResourceRecoveryState
-import io.reader.rebuild.features.settings.ReaderM4RestorePhase
-import io.reader.rebuild.features.settings.ReaderM4RollbackKind
-import io.reader.rebuild.features.settings.ReaderM4StorageApplyData
-import io.reader.rebuild.features.settings.ReaderM4StorageApplyParams
-import io.reader.rebuild.features.settings.ReaderM4StorageExportData
-import io.reader.rebuild.features.settings.ReaderM4Transport
-import io.reader.rebuild.host.storage.AuthorizedDocument
-import io.reader.rebuild.host.storage.FileAndAssetHost
-import io.reader.rebuild.host.storage.LibraryRuntime
-import io.reader.rebuild.host.system.SystemSurfaceHost
+import com.reader.core.protocol.*
+import io.reader.rebuild.core.*
+import io.reader.rebuild.features.bookshelf.*
+import io.reader.rebuild.features.reading.*
+import io.reader.rebuild.features.settings.*
+import io.reader.rebuild.host.storage.*
+import io.reader.rebuild.host.system.*
 import java.io.File
-import java.io.IOException
 import java.util.Base64
 import java.util.Properties
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -76,6 +37,8 @@ class NativeM4JniTest {
     private val phase = requireNotNull(arguments.getString("readerM4Phase")).also {
         require(it == PHASE_WRITE || it == PHASE_COLD) { "readerM4Phase must be write or cold" }
     }
+    private val targetPackage = arguments.getString("readerTargetPackage")
+        ?: "io.reader.minliny.rebuild.android.dev"
     private val home = File(context.filesDir, "instrumentation-m4/$run")
 
     @Test(timeout = 900_000)
@@ -183,37 +146,46 @@ class NativeM4JniTest {
             assertEquals(ReaderM4RestorePhase.ROLLED_BACK, rollback.phase)
             assertTrue(rollback.commitStatus == null)
             assertEquals(1, rollbackTransport.backupCreateCalls)
-            assertEquals("INVALID_PARAMS", rollbackTransport.backupCreateRejectedCode)
-            assertEquals("physicalBackupInvalid", rollbackTransport.backupCreateRejectedReason)
-            assertEquals(0, rollbackTransport.backupRestoreCalls)
-            assertEquals(1, rollbackTransport.storageExportCalls)
-            assertEquals(1, rollbackTransport.storageApplyCalls)
+            val physicalBackup = requireNotNull(rollbackTransport.lastBackupCreate)
+            assertEquals(null, rollbackTransport.backupCreateRejectedCode)
+            assertEquals(null, rollbackTransport.backupCreateRejectedReason)
+            assertEquals(1, rollbackTransport.backupRestoreCalls)
+            assertEquals(0, rollbackTransport.storageExportCalls)
+            assertEquals(0, rollbackTransport.storageApplyCalls)
             assertEquals(1, rollbackTransport.restoreApplyCalls)
             assertEquals(0, rollbackTransport.restoreApplyDelegated)
-            assertEquals("", rollback.rollbackBackupId)
+            assertEquals(physicalBackup.backupId, rollback.rollbackBackupId)
+            assertTrue(physicalBackup.backupId.matches(BACKUP_ID_32))
+            assertTrue(physicalBackup.sha256.matches(HEX_64))
+            assertEquals(physicalBackup.sha256, rollback.rollbackBackupSha256)
+            assertEquals("library47", physicalBackup.format.wireValue)
+            assertEquals(47L, physicalBackup.schemaUserVersion)
+            assertTrue(physicalBackup.bytes > 0)
+            assertPhysicalBackupReceipt(source, physicalBackup)
             assertTrue(rollback.rollbackBackupSha256.matches(HEX_64))
             val rollbackJournal = requireNotNull(rollbackCoordinator.currentJournal())
             assertEquals(ReaderM4RestorePhase.ROLLED_BACK, rollbackJournal.phase)
-            assertEquals(ReaderM4RollbackKind.PORTABLE, rollbackJournal.rollbackKind)
-            assertEquals("", rollbackJournal.rollbackBackupId)
+            assertEquals(ReaderM4RollbackKind.PHYSICAL, rollbackJournal.rollbackKind)
+            assertEquals(physicalBackup.backupId, rollbackJournal.rollbackBackupId)
             assertEquals(rollback.rollbackBackupSha256, rollbackJournal.rollbackBackupSha256)
-            assertTrue(requireNotNull(rollbackJournal.rollbackMetadataSha256).matches(HEX_64))
+            assertEquals(null, rollbackJournal.rollbackMetadataSha256)
             assertEquals(
-                "Portable rollback did not restore the exact shelf/original/progress state",
+                "Physical rollback did not restore the exact shelf/original/progress state",
                 sourceBefore,
                 libraryState(source, imported.bookId, imported.originalFile),
             )
             println(
                 "M4_NATIVE_ROLLBACK pid=${Process.myPid()} capability=library47" +
-                    " physicalCreate=rejected code=${rollbackTransport.backupCreateRejectedCode}" +
-                    " reason=${rollbackTransport.backupCreateRejectedReason} fallback=portable" +
-                    " backupCreate=${rollbackTransport.backupCreateCalls}" +
+                    " physicalCreate=true physicalBackupId=${physicalBackup.backupId}" +
+                    " physicalBackupSha=${physicalBackup.sha256} physicalReceipt=0600 backupDir=0700" +
+                    " pending=false backupCreate=${rollbackTransport.backupCreateCalls}" +
                     " backupRestore=${rollbackTransport.backupRestoreCalls}" +
                     " storageExport=${rollbackTransport.storageExportCalls}" +
                     " storageApply=${rollbackTransport.storageApplyCalls}" +
                     " restoreApply=${rollbackTransport.restoreApplyCalls}" +
                     " restoreApplyDelegated=${rollbackTransport.restoreApplyDelegated}" +
-                    " phase=${rollback.phase.wire} recovery=${rollback.resourceRecoveryState.wire}" +
+                    " phase=${rollback.phase.wire} rollbackKind=${rollback.rollbackKind.wire}" +
+                    " recovery=${rollback.resourceRecoveryState.wire}" +
                     " shelfSame=true originalSame=true progressSame=true",
             )
 
@@ -228,7 +200,7 @@ class NativeM4JniTest {
             assertEquals(ReaderM4ResourceRecoveryState.COMPLETE, restored.recoveryState)
             println(
                 "M4_NATIVE_RESTORE pid=${Process.myPid()} target=resources" +
-                    " statusBeforeApply=${restored.statusBeforeApply} apply=committedCurrent" +
+                    " statusBeforeApply=${restored.statusBeforeApply} apply=committedCurrent quarantine=true" +
                     " resourceStatus=${restored.resourceStatusCalls > 0}" +
                     " parse=${restored.parseCalls > 0} persist=${restored.persistCalls > 0}" +
                     " finalize=${restored.finalizeCalls > 0} outcome=${restored.resourceOutcome.wire}" +
@@ -250,11 +222,15 @@ class NativeM4JniTest {
             assertEquals(0, metadataOnly.finalizeCalls)
             println(
                 "M4_NATIVE_RESTORE pid=${Process.myPid()} target=metadata-only" +
-                    " statusBeforeApply=${metadataOnly.statusBeforeApply} apply=committedCurrent" +
+                    " statusBeforeApply=${metadataOnly.statusBeforeApply} apply=committedCurrent quarantine=true" +
                     " resourceStatus=${metadataOnly.resourceStatusCalls > 0} metadataOnly=true" +
                     " missingBookState=${metadataOnly.recoveryState.wire}",
             )
 
+            restoreRejectsUnrepresentableSourceGroups(
+                targetRoot = File(home, "target-source-groups"),
+                pkg = exportUnrepresentableSourceGroups(File(home, "source-groups-origin")),
+            )
             seedLostApplyAckColdState(
                 targetRoot = File(home, "cold"),
                 packageFile = exported.packageFile,
@@ -286,11 +262,15 @@ class NativeM4JniTest {
             verifyTarget(runtime)
             val bookId = requireNotNull(checkpoint.getProperty("bookId"))
             val originalSha = requireNotNull(checkpoint.getProperty("originalSha"))
+            val chapter = requireNotNull(checkpoint.getProperty("chapter")).toLong()
+            val offset = requireNotNull(checkpoint.getProperty("offset")).toLong()
             val originalFile = File(targetRoot, "Documents/originals/$originalSha.source")
             val before = libraryState(runtime, bookId, originalFile)
             assertEquals(listOf("local:$bookId"), before.shelf)
-            assertEquals(originalSha, before.originalSha)
+            assertEquals(null, before.originalSha)
             assertEquals(originalSha, before.originalFileSha)
+            assertEquals(null, before.chapter)
+            assertEquals(null, before.offset)
 
             val transport = RecordingTransport(CoreReaderM4Transport(runtime.core))
             val coordinator = coordinator(
@@ -327,15 +307,26 @@ class NativeM4JniTest {
             assertEquals(ReaderM4RestorePhase.COMMITTED, repeated.phase)
             assertEquals(ReaderM4ParentStatus.COMMITTED_CURRENT, repeated.commitStatus)
             assertEquals("Repeated cold resume must remain idempotent", 0, transport.restoreApplyCalls)
+            confirmRestoredLocalProgress(
+                runtime.core,
+                File(targetRoot, "Documents"),
+                bookId,
+                chapter,
+                offset,
+                1,
+            )
             val after = libraryState(runtime, bookId, originalFile)
             assertEquals(before.shelf, after.shelf)
-            assertEquals(before.originalSha, after.originalSha)
+            assertEquals(originalSha, after.originalSha)
             assertEquals(before.originalFileSha, after.originalFileSha)
+            assertEquals(chapter, after.chapter)
+            assertEquals(offset, after.offset)
             assertTrue(coordinator.clearTerminalJournal())
             println(
-                "M4_NATIVE_COLD writerPid=$writerPid readerPid=$readerPid resume=committedCurrent" +
+                "M4_NATIVE_COLD pid=${Process.myPid()} writerPid=$writerPid readerPid=$readerPid" +
+                    " resume=committedCurrent" +
                     " applyCalls=0 statusCalls=${transport.restoreStatusDelegated}" +
-                    " resources=finalized duplicate=false shelfSame=true originalSame=true",
+                    " resources=finalized duplicate=false shelfSame=true originalSame=true progressSame=true",
             )
             assertTrue("Core event errors: $errors", errors.isEmpty())
         } finally {
@@ -347,13 +338,16 @@ class NativeM4JniTest {
         }
     }
 
-    private suspend fun importAndSave(runtime: LibraryRuntime, sourceRoot: File): ImportedBook {
+    private suspend fun importAndSave(runtime: LibraryRuntime, sourceRoot: File): ImportedBook =
+        importAndSave(runtime.core, sourceRoot)
+
+    private suspend fun importAndSave(core: CoreRuntimeActor, sourceRoot: File): ImportedBook {
         val files = FileAndAssetHost(File(sourceRoot, "Documents"))
         val fixture = File(sourceRoot, "fixtures/${UUID.randomUUID()}.txt").apply {
             check(parentFile?.mkdirs() == true || parentFile?.isDirectory == true)
             writeText(BOOK_TEXT)
         }
-        val shelf = LocalImportCoordinator(runtime.core, files).import(
+        val shelf = LocalImportCoordinator(core, files).import(
             AuthorizedDocument(fixture.name) { fixture.inputStream() },
         )
         val sha = FileAndAssetHost.sha256(fixture)
@@ -361,11 +355,11 @@ class NativeM4JniTest {
         assertTrue(shelf.created)
         val original = files.authorize(sha).file
         assertEquals(sha, FileAndAssetHost.sha256(original))
-        val detail = runtime.core.call(ReaderM1.bookshelfGet, BookshelfGetParams("local", shelf.bookId))
+        val detail = core.call(ReaderM1.bookshelfGet, BookshelfGetParams("local", shelf.bookId))
         assertEquals(shelf.bookId, detail.book?.bookId)
         assertEquals(sha, detail.original?.sha256)
 
-        val reader = ReadingSessionCoordinator(runtime.core, files)
+        val reader = ReadingSessionCoordinator(core, files)
         val chapter = reader.text(shelf.bookId, 0)
         assertTrue("Fixture must contain a saveable text chapter", chapter.scalarCount > 32)
         val scalar = minOf(17L, chapter.scalarCount - 1)
@@ -393,6 +387,107 @@ class NativeM4JniTest {
             chapter = progress?.chapterIndex,
             offset = progress?.chapterOffset,
         )
+    }
+
+    private suspend fun exportUnrepresentableSourceGroups(root: File): UnsupportedPackage {
+        val errors = ConcurrentLinkedQueue<Throwable>()
+        val library = File(root, "library")
+        val core = CoreRuntimeActor.open(
+            ReaderRuntimeConfig(dataDirectory = library.canonicalPath),
+            SystemSurfaceHost(),
+            errors::add,
+        )
+        try {
+            val imported = importAndSave(core, root)
+            val catalog = core.call(ReaderM2.sourceGroupCatalog, M2SourceGroupCatalogParams())
+            val receipt = core.call(
+                ReaderM2.rulesMutationApply,
+                M2RulesMutationApplyParams(
+                    operationId = "${UUID.randomUUID()}/1",
+                    sequence = 1,
+                    mutation = M2RulesMutationSourceGroupMutate(
+                        params = M2SourceGroupMutateParams(
+                            expectedRevision = catalog.revision,
+                            action = M2SourceGroupMutateParamsAction.CREATE,
+                            name = EMPTY_SOURCE_GROUP,
+                        ),
+                    ),
+                ),
+            )
+            val group = receipt as M2RulesMutationReceiptSourceGroupMutate
+            assertTrue(group.data.groupId.isNotEmpty())
+            val legacyCatalog = core.call(ReaderM2.sourceGroupCatalog, M2SourceGroupCatalogParams())
+            assertEquals(listOf(EMPTY_SOURCE_GROUP), legacyCatalog.groups.map { it.name })
+            assertEquals(0, legacyCatalog.memberships.size)
+            val coordinator = coordinator(
+                core = core,
+                dataDirectory = library,
+                cache = File(root, "cache"),
+                originals = File(root, "Documents/originals"),
+                journal = File(root, "M4/RestoreJournal"),
+                transport = CoreReaderM4Transport(core),
+            )
+            val exported = coordinator.export(PASSWORD)
+            assertEquals(1, exported.localBooks)
+            assertTrue("Legacy source Core event errors: $errors", errors.isEmpty())
+            return UnsupportedPackage(exported.packageFile, imported.bookId)
+        } finally {
+            core.close()
+        }
+    }
+
+    private suspend fun restoreRejectsUnrepresentableSourceGroups(
+        targetRoot: File,
+                pkg: UnsupportedPackage,
+    ) {
+        assertTrue(targetRoot.mkdirs())
+        val originals = File(targetRoot, "Documents/originals").apply {
+            check(mkdirs() || isDirectory)
+        }
+        val errors = ConcurrentLinkedQueue<Throwable>()
+        val runtime = LibraryRuntime.open(File(targetRoot, "library"), SystemSurfaceHost(), errors::add)
+        try {
+            verifyTarget(runtime)
+            val before = ShelfLibrary(runtime.core).list()
+            val transport = RecordingTransport(CoreReaderM4Transport(runtime.core))
+            val coordinator = coordinator(
+                runtime = runtime,
+                cache = File(targetRoot, "cache"),
+                originals = originals,
+                journal = File(targetRoot, "M4/RestoreJournal"),
+                transport = transport,
+            )
+            val rejected = coordinator.prepare(pkg.file.readBytes(), PASSWORD)
+            assertEquals(ReaderM4RestorePhase.FAILED, rejected.phase)
+            assertEquals(SOURCE_GROUPS_REASON, rejected.failureCode)
+            assertEquals(ReaderM4ResourceRecoveryState.NOT_REQUIRED, rejected.resourceRecoveryState)
+            assertEquals(1, transport.restoreApplyCalls)
+            assertEquals(1, transport.backupCreateCalls)
+            assertEquals(0, transport.backupRestoreCalls)
+            assertEquals(0, transport.storageExportCalls)
+            assertEquals(0, transport.storageApplyCalls)
+            val failure = requireNotNull(transport.lastApplyRejection)
+            assertEquals("INTERNAL", failure.detail.code.wireValue)
+            val details = JSONObject(requireNotNull(failure.rawEvent))
+                .getJSONObject("error")
+                .getJSONObject("details")
+            assertEquals("STORAGE_FAILURE", details.getString("category"))
+            assertEquals(SOURCE_GROUPS_REASON, details.getString("storageReason"))
+            assertEquals(before, ShelfLibrary(runtime.core).list())
+            assertTrue(
+                runtime.core.call(ReaderM1.bookshelfGet, BookshelfGetParams("local", pkg.bookId)).book == null,
+            )
+            assertTrue("Exact47 source-group rejection errors: $errors", errors.isEmpty())
+            println(
+                "M4_NATIVE_SOURCE_GROUPS pid=${Process.myPid()} code=INTERNAL category=STORAGE_FAILURE" +
+                    " reason=$SOURCE_GROUPS_REASON phase=${rejected.phase.wire} failure=${rejected.failureCode}" +
+                    " backupCreate=${transport.backupCreateCalls} backupRestore=${transport.backupRestoreCalls}" +
+                    " shelfSame=true originalSame=true progressSame=true incomingVisible=false",
+            )
+        } finally {
+            runtime.close()
+        }
+        assertFalse("Exact47 target gained source_group_metadata", hasSourceGroupMetadata(targetRoot))
     }
 
     private suspend fun restoreInto(
@@ -428,6 +523,11 @@ class NativeM4JniTest {
             )
             assertEquals(ReaderM4ParentStatus.COMMITTED_CURRENT, restore.commitStatus)
             assertEquals(1, transport.restoreApplyDelegated)
+            val applyParams = requireNotNull(transport.lastRestoreApply)
+            assertEquals(restore.operationId, applyParams.operationId)
+            assertTrue(applyParams.operationId.matches(QUARANTINED_OPERATION))
+            assertEquals(true, applyParams.quarantineRestoredRules)
+            assertEquals(restore.packageSha256, applyParams.packageSha256)
             val statusIndex = transport.calls.indexOf(CALL_STATUS)
             val applyIndex = transport.calls.indexOf(CALL_APPLY)
             assertTrue("restore status must precede apply: ${transport.calls}", statusIndex >= 0)
@@ -456,7 +556,36 @@ class NativeM4JniTest {
 
             val detail = runtime.core.call(ReaderM1.bookshelfGet, BookshelfGetParams("local", imported.bookId))
             assertEquals(imported.bookId, detail.book?.bookId)
-            assertEquals(imported.sha256, detail.original?.sha256)
+            if (copyOriginal) {
+                assertEquals(imported.sha256, detail.original?.sha256)
+                confirmRestoredLocalProgress(
+                    runtime.core,
+                    File(targetRoot, "Documents"),
+                    imported.bookId,
+                    0,
+                    imported.scalar,
+                    1,
+                )
+                val confirmedState = libraryState(
+                    runtime,
+                    imported.bookId,
+                    File(originals, "${imported.sha256}.source"),
+                )
+                assertEquals(listOf("local:${imported.bookId}"), confirmedState.shelf)
+                assertEquals(imported.sha256, confirmedState.originalSha)
+                assertEquals(0L, confirmedState.chapter)
+                assertEquals(imported.scalar, confirmedState.offset)
+            } else {
+                assertEquals(null, detail.original)
+                assertFalse(File(originals, "${imported.sha256}.source").exists())
+                val pendingProgress = runtime.core.call(
+                    ReaderM1.readingProgressGet,
+                    TextReadingProgressGetParams(imported.bookId, "local"),
+                )
+                assertFalse(pendingProgress.found)
+                assertTrue(pendingProgress.pendingRestore?.currentProgressUnverified == true)
+                assertEquals(1L, pendingProgress.pendingRestore?.progressEntries)
+            }
             val completed = requireNotNull(coordinator.currentJournal())
             assertTrue(coordinator.clearTerminalJournal())
             assertTrue("Core event errors: $errors", errors.isEmpty())
@@ -516,7 +645,10 @@ class NativeM4JniTest {
             assertEquals(M4LibraryPackageRestoreStatusDataStatus.COMMITTED_CURRENT, observed.status)
             val target = libraryState(runtime, imported.bookId, File(originals, "${imported.sha256}.source"))
             assertEquals(listOf("local:${imported.bookId}"), target.shelf)
-            assertEquals(imported.sha256, target.originalSha)
+            assertEquals(null, target.originalSha)
+            assertEquals(imported.sha256, target.originalFileSha)
+            assertEquals(null, target.chapter)
+            assertEquals(null, target.offset)
             Properties().apply {
                 setProperty("writerPid", Process.myPid().toString())
                 setProperty("run", run)
@@ -532,7 +664,7 @@ class NativeM4JniTest {
             println(
                 "M4_NATIVE_LOST_ACK pid=${Process.myPid()} journal=${prepared.phase.wire}" +
                     " core=${observed.status.wireValue} applyCalls=${transport.restoreApplyCalls}" +
-                    " statusFaulted=true checkpoint=$CHECKPOINT",
+                    " statusFaulted=true originalPending=true progressPending=true checkpoint=$CHECKPOINT",
             )
             assertTrue("Core event errors: $errors", errors.isEmpty())
         } finally {
@@ -546,12 +678,28 @@ class NativeM4JniTest {
         originals: File,
         journal: File,
         transport: ReaderM4Transport,
+    ): ReaderM4Coordinator = coordinator(
+        runtime.core,
+        runtime.directory,
+        cache,
+        originals,
+        journal,
+        transport,
+    )
+
+    private fun coordinator(
+        core: CoreRuntimeActor,
+        dataDirectory: File,
+        cache: File,
+        originals: File,
+        journal: File,
+        transport: ReaderM4Transport,
     ): ReaderM4Coordinator {
         check(cache.mkdirs() || cache.isDirectory)
         check(originals.mkdirs() || originals.isDirectory)
         return ReaderM4Coordinator(
-            core = runtime.core,
-            dataDirectory = runtime.directory,
+            core = core,
+            dataDirectory = dataDirectory,
             originalsDirectory = originals,
             appCacheDirectory = cache,
             journalDirectory = journal,
@@ -560,7 +708,7 @@ class NativeM4JniTest {
     }
 
     private fun verifyTarget(runtime: LibraryRuntime) {
-        assertEquals("io.reader.minliny.rebuild.android.dev", context.packageName)
+        assertEquals(targetPackage, context.packageName)
         assertTrue("M4 JNI requires a 64-bit process", Process.is64Bit())
         assertEquals(1, NativeCoreBridge.abiVersion())
         val info = runtime.info
@@ -599,164 +747,19 @@ class NativeM4JniTest {
         throw AssertionError("Expected failure: $message")
     }
 
-    private class RecordingTransport(
-        private val delegate: ReaderM4Transport,
-        private val failFirstApplyBeforeDelegate: Boolean = false,
-        private val loseApplyAck: Boolean = false,
-        private val loseStatusAfterApply: Boolean = false,
-    ) : ReaderM4Transport {
-        val calls = CopyOnWriteArrayList<String>()
-        @Volatile var backupCreateCalls = 0
-        @Volatile var backupCreateRejectedCode: String? = null
-        @Volatile var backupCreateRejectedReason: String? = null
-        @Volatile var backupRestoreCalls = 0
-        @Volatile var restoreApplyCalls = 0
-        @Volatile var restoreApplyDelegated = 0
-        @Volatile var restoreStatusDelegated = 0
-        @Volatile var storageExportCalls = 0
-        @Volatile var storageApplyCalls = 0
-        @Volatile var appliedCommitted = false
-
-        override suspend fun inspect(params: M4LibraryPackageInspectParams): M4LibraryPackageInspectData {
-            calls += "library.package.inspect"
-            return delegate.inspect(params)
-        }
-
-        override suspend fun restoreApply(
-            params: M4LibraryPackageRestoreApplyParams,
-        ): M4LibraryPackageRestoreApplyData {
-            calls += CALL_APPLY
-            restoreApplyCalls++
-            if (failFirstApplyBeforeDelegate && restoreApplyCalls == 1) {
-                throw IOException("M4_TEST_APPLY_FAILED_BEFORE_CORE")
-            }
-            val result = try {
-                delegate.restoreApply(params)
-            } catch (failure: CoreRejected) {
-                println(
-                    "M4_NATIVE_APPLY_REJECT pid=${Process.myPid()}" +
-                        " code=${failure.detail.code.wireValue}" +
-                        " reason=${failure.detail.details?.reason ?: "none"}" +
-                        " message=${failure.detail.message}" +
-                        " event=${failure.rawEvent}",
-                )
-                throw failure
-            }
-            restoreApplyDelegated++
-            appliedCommitted = true
-            if (loseApplyAck) throw IOException("M4_TEST_APPLY_ACK_LOST")
-            return result
-        }
-
-        override suspend fun restoreStatus(
-            params: M4LibraryPackageRestoreStatusParams,
-        ): M4LibraryPackageRestoreStatusData {
-            calls += CALL_STATUS
-            if (loseApplyAck && loseStatusAfterApply && appliedCommitted) {
-                throw IOException("M4_TEST_STATUS_ACK_LOST")
-            }
-            return delegate.restoreStatus(params).also { restoreStatusDelegated++ }
-        }
-
-        override suspend fun resourceStatus(
-            params: M4LibraryResourceRestoreStatusParams,
-        ): M4LibraryResourceRestoreData {
-            calls += CALL_RESOURCE_STATUS
-            return delegate.resourceStatus(params)
-        }
-
-        override suspend fun resourcePersist(
-            params: ReaderM4ResourcePersistParams,
-        ): M4LibraryResourceRestoreData {
-            calls += "library.resource.restore.persist"
-            return delegate.resourcePersist(params)
-        }
-
-        override suspend fun importParse(params: ReaderM4ResourceParseParams): ReaderM4ResourceParseData {
-            calls += "import.parse"
-            return delegate.importParse(params)
-        }
-
-        override suspend fun importFinalize(token: M4ImportLocalBookRollbackToken): ImportLocalBookFinalizeData {
-            calls += "import.finalize"
-            return delegate.importFinalize(token)
-        }
-
-        override suspend fun coreInfo(): CoreInfoData {
-            calls += "core.info"
-            return delegate.coreInfo()
-        }
-
-        override suspend fun storageExport(): ReaderM4StorageExportData {
-            calls += "runtime.storage.export"
-            storageExportCalls++
-            return delegate.storageExport()
-        }
-
-        override suspend fun storageApply(
-            params: ReaderM4StorageApplyParams,
-        ): ReaderM4StorageApplyData {
-            calls += "runtime.storage.apply"
-            storageApplyCalls++
-            return delegate.storageApply(params)
-        }
-
-        override suspend fun backupCreate(): M4RuntimeStorageBackupCreateData {
-            calls += "runtime.storage.backup.create"
-            backupCreateCalls++
-            return try {
-                delegate.backupCreate()
-            } catch (failure: CoreRejected) {
-                backupCreateRejectedCode = failure.detail.code.wireValue
-                backupCreateRejectedReason = failure.detail.details?.reason
-                throw failure
-            }
-        }
-
-        override suspend fun backupRestore(
-            params: M4RuntimeStorageBackupRestoreParams,
-        ): M4RuntimeStorageBackupRestoreData {
-            calls += "runtime.storage.backup.restore"
-            backupRestoreCalls++
-            return delegate.backupRestore(params)
-        }
-    }
-
-    private data class ImportedBook(
-        val bookId: String,
-        val sha256: String,
-        val originalFile: File,
-        val scalar: Long,
-    )
-
-    private data class LibraryState(
-        val shelf: List<String>,
-        val originalSha: String?,
-        val originalFileSha: String,
-        val chapter: Long?,
-        val offset: Long?,
-    )
-
-    private data class RestoreResult(
-        val statusBeforeApply: Boolean,
-        val resourceStatusCalls: Int,
-        val parseCalls: Int,
-        val persistCalls: Int,
-        val finalizeCalls: Int,
-        val resourceOutcome: ReaderM4ResourceOutcome,
-        val finalPhase: ReaderM4ResourcePhase?,
-        val recoveryState: ReaderM4ResourceRecoveryState,
-    )
-
     private companion object {
         const val PASSWORD = "m4-test-password"
-        const val CORE_COMMIT = "44f45c837c3670806444966f8d53dcc136a36203"
+        const val CORE_COMMIT = "1090e866b3f8ef67e9fe20ba152f3d89469da4b2"
         const val PHASE_WRITE = "write"
         const val PHASE_COLD = "cold"
         const val CHECKPOINT = "m4-cold-checkpoint.properties"
         const val CALL_APPLY = "library.package.restore.apply"
         const val CALL_STATUS = "library.package.restore.status"
         const val CALL_RESOURCE_STATUS = "library.resource.restore.status"
+        const val EMPTY_SOURCE_GROUP = "Standalone Empty"
+        const val SOURCE_GROUPS_REASON = "SOURCE_GROUPS_UNSUPPORTED_BY_EXACT_LIBRARY47"
+        val QUARANTINED_OPERATION =
+            Regex("quarantined-v1-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
         val HEX_64 = Regex("[0-9a-f]{64}")
         val BACKUP_ID_32 = Regex("[0-9a-f]{32}")
         val BOOK_TEXT = buildString {

@@ -8,10 +8,12 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.system.Os
 import android.system.OsConstants
+import android.view.Surface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
 import io.reader.rebuild.features.settings.ReaderShareLauncher
 import io.reader.rebuild.features.settings.ReaderShareOutcome
 import io.reader.rebuild.features.settings.ReaderShareService
@@ -33,11 +35,13 @@ class M4SettingsActivityTest {
     private val context = runner.targetContext
     private val app = context.applicationContext as Application
     private val device = UiDevice.getInstance(runner)
+    private val arguments = InstrumentationRegistry.getArguments()
+    private val targetPackage = arguments.getString("readerTargetPackage")
+        ?: "io.reader.minliny.rebuild.android.dev"
 
     @Test(timeout = 300_000)
     fun exportBackupThenOpenAndCloseSystemShareChooser(): Unit = runBlocking {
-        assertEquals("io.reader.minliny.rebuild.android.dev", context.packageName)
-        assertEquals(16_384L, Os.sysconf(OsConstants._SC_PAGESIZE))
+        verifyRuntimeTarget()
 
         val ui = M3ActivityUi(runner)
         val backupDirectory = File(context.cacheDir, "reader-m4/backup")
@@ -105,6 +109,14 @@ class M4SettingsActivityTest {
                 device.currentPackageName == context.packageName
             }
 
+            step = "verify-cancel-recovered"
+            ui.waitForTextGone("正在准备分享文件", 20_000)
+            awaitEnabledText("分享备份文件", 30_000)
+            assertTrue(
+                "Closing the chooser must not report a share failure",
+                device.findObject(By.textContains("系统分享不可用")) == null,
+            )
+
             step = "verify-share-copy"
             val shareCopy = awaitNewestShareCopy(shareDirectory, shareBefore, 20_000)
             val shareFiles = filesUnder(shareCopy.parentFile ?: error("Share copy has no parent"))
@@ -154,10 +166,144 @@ class M4SettingsActivityTest {
         }
     }
 
+    @Test(timeout = 240_000)
+    fun wideSettingsUseVisibleSidebarAndDetailPaneAt800dp() = runBlocking {
+        verifyRuntimeTarget()
+
+        val originalRotation = device.displayRotation
+        var activity: ReaderActivity? = null
+        var step = "orientation"
+        try {
+            device.setOrientationLandscape()
+            device.waitForIdle(1_500)
+            step = "launch"
+            activity = runner.startActivitySync(
+                Intent(app, ReaderActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            ) as ReaderActivity
+            val widthDp = activity.resources.displayMetrics.widthPixels /
+                activity.resources.displayMetrics.density
+            assertTrue("Expected >=600dp, observed ${widthDp}dp", widthDp >= 600f)
+
+            val ui = M3ActivityUi(runner)
+            ui.waitForText("设置", 60_000)
+            step = "open-settings"
+            ui.clickText("设置")
+            ui.waitForText("外观", 30_000)
+
+            step = "assert-wide"
+            val sidebarBoundary = device.displayWidth * 0.42f
+            val initialTitles = SECTION_TITLES.take(3)
+            val sidebar = initialTitles.associateWith { title ->
+                awaitTextNode(title, 20_000) {
+                    it.visibleBounds.exactCenterX() < sidebarBoundary
+                }
+            }
+            val appearanceSidebar = sidebar.getValue("外观")
+            val appearanceDetail = awaitTextNode("外观", 20_000) {
+                it.visibleBounds.left > appearanceSidebar.visibleBounds.right
+            }
+
+            assertEquals(initialTitles.size, sidebar.size)
+            assertTrue(
+                "Wide settings must separate the sidebar from the detail pane",
+                appearanceDetail.visibleBounds.left - appearanceSidebar.visibleBounds.left >= 200,
+            )
+            val sidebarCenterX = appearanceSidebar.visibleBounds.exactCenterX().toInt()
+            repeat(2) {
+                device.swipe(
+                    sidebarCenterX,
+                    (device.displayHeight * 0.85f).toInt(),
+                    sidebarCenterX,
+                    (device.displayHeight * 0.4f).toInt(),
+                    30,
+                )
+                device.waitForIdle(500)
+            }
+            val lastSidebar = awaitTextNode(SECTION_TITLES.last(), 20_000) {
+                it.visibleBounds.exactCenterX() < sidebarBoundary
+            }
+            println(
+                "M4_ACTIVITY_WIDE_SETTINGS widthDp=$widthDp" +
+                    " sidebarLeft=${appearanceSidebar.visibleBounds.left}" +
+                    " sidebarRight=${appearanceSidebar.visibleBounds.right}" +
+                    " detailLeft=${appearanceDetail.visibleBounds.left}" +
+                    " sections=${(sidebar.keys + lastSidebar.text).joinToString(",")}" +
+                    " sidebarScrollable=true",
+            )
+            step = "complete"
+        } finally {
+            if (step != "complete") {
+                println("M4_SETTINGS_WIDE_FAIL step=$step\n${runCatching { M3ActivityUi(runner).dump() }.getOrDefault("")}")
+            }
+            activity?.let { current ->
+                runCatching { runner.runOnMainSync { current.finish() } }
+                    .onFailure { println("M4_SETTINGS_ACTIVITY_FINISH_FAILED $it") }
+            }
+            restoreRotation(originalRotation)
+        }
+    }
+
+    @Test(timeout = 240_000)
+    fun narrowSettingsRemainSingleColumnBelow600dp() = runBlocking {
+        verifyRuntimeTarget()
+
+        val originalRotation = device.displayRotation
+        var activity: ReaderActivity? = null
+        var step = "orientation"
+        try {
+            device.setOrientationPortrait()
+            device.waitForIdle(1_500)
+            step = "launch"
+            activity = runner.startActivitySync(
+                Intent(app, ReaderActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            ) as ReaderActivity
+            val metrics = activity.resources.displayMetrics
+            val widthDp = metrics.widthPixels / metrics.density
+            assertTrue("Expected <600dp, observed ${widthDp}dp", widthDp < 600f)
+
+            val ui = M3ActivityUi(runner)
+            ui.waitForText("设置", 60_000)
+            step = "open-settings"
+            ui.clickText("设置")
+            ui.waitForText("外观", 30_000)
+
+            step = "assert-narrow"
+            val navigationSignals = listOf("外观", "通用", "本地备份与恢复")
+            val sectionLabels = navigationSignals.associateWith { title ->
+                device.findObjects(By.text(title)).orEmpty()
+            }
+            assertEquals("Settings content must be visible", 1, sectionLabels.getValue("外观").size)
+            val duplicatedLabels = sectionLabels.filterValues { it.size > 1 }
+            assertTrue(
+                "Narrow settings must not render a duplicate navigation column: $duplicatedLabels",
+                duplicatedLabels.isEmpty(),
+            )
+            val appearance = sectionLabels.getValue("外观").single().visibleBounds
+            val general = sectionLabels.getValue("通用").singleOrNull()?.visibleBounds
+            assertTrue(
+                "Narrow settings must stack sections vertically: appearance=$appearance general=$general",
+                general == null || general.top >= appearance.bottom,
+            )
+            println(
+                "M4_ACTIVITY_NARROW_SETTINGS widthDp=$widthDp" +
+                    " labels=${sectionLabels.mapValues { (_, nodes) -> nodes.map { it.visibleBounds } }}" +
+                    " duplicateNavigation=false verticallyStacked=true",
+            )
+        } finally {
+            if (step != "assert-narrow") {
+                println("M4_SETTINGS_NARROW_FAIL step=$step\n${runCatching { M3ActivityUi(runner).dump() }.getOrDefault("")}")
+            }
+            activity?.let { current ->
+                runCatching { runner.runOnMainSync { current.finish() } }
+                    .onFailure { println("M4_SETTINGS_ACTIVITY_FINISH_FAILED $it") }
+            }
+            restoreRotation(originalRotation)
+        }
+    }
+
     @Test(timeout = 120_000)
     fun chooserFailureCopiesVerifiedPackageToRealClipboardAndDeletesCopy() {
-        assertEquals("io.reader.minliny.rebuild.android.dev", context.packageName)
-        assertEquals(16_384L, Os.sysconf(OsConstants._SC_PAGESIZE))
+        verifyRuntimeTarget()
 
         val service = ReaderShareService(context.cacheDir)
         val packageText = validPackage()
@@ -224,6 +370,19 @@ class M4SettingsActivityTest {
           }
         }
     """.trimIndent()
+
+    private fun verifyRuntimeTarget() {
+        val pageSize = Os.sysconf(OsConstants._SC_PAGESIZE)
+        val runtime16K = pageSize == 16_384L
+        println(
+            "M4_ACTIVITY_TARGET package=${context.packageName}" +
+                " pageSize=$pageSize runtime16KB=$runtime16K",
+        )
+        assertEquals(targetPackage, context.packageName)
+        if (arguments.getString("readerRequire16k") == "true") {
+            assertEquals(16_384L, pageSize)
+        }
+    }
 
     private fun verifyPackageJson(packageFile: File) {
         val content = packageFile.readText(Charsets.UTF_8)
@@ -301,6 +460,42 @@ class M4SettingsActivityTest {
         check(satisfied) { message }
     }
 
+    private suspend fun awaitTextNode(
+        text: String,
+        timeoutMillis: Long,
+        predicate: (UiObject2) -> Boolean,
+    ): UiObject2 = withTimeout(timeoutMillis) {
+        while (true) {
+            runCatching { device.findObjects(By.text(text)) }
+                .getOrDefault(emptyList())
+                .firstOrNull(predicate)
+                ?.let { return@withTimeout it }
+            delay(75)
+        }
+        error("Unreachable")
+    }
+
+    private suspend fun awaitEnabledText(text: String, timeoutMillis: Long): UiObject2 =
+        withTimeout(timeoutMillis) {
+            while (true) {
+                device.findObject(By.text(text))
+                    ?.takeIf { it.isEnabled }
+                    ?.let { return@withTimeout it }
+                delay(75)
+            }
+            error("Unreachable")
+        }
+
+    private fun restoreRotation(rotation: Int) {
+        if (rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270) {
+            device.setOrientationLandscape()
+        } else {
+            device.setOrientationPortrait()
+        }
+        device.unfreezeRotation()
+        device.waitForIdle(1_000)
+    }
+
     private fun filesWithSuffix(directory: File, suffix: String): List<File> =
         directory.listFiles().orEmpty()
             .filter { it.isFile && it.name.endsWith(suffix) }
@@ -332,7 +527,9 @@ class M4SettingsActivityTest {
     )
 
     private companion object {
+        val SECTION_TITLES = listOf("外观", "通用", "本地备份与恢复", "书架", "默认阅读纸底")
         val RESOLVER_PACKAGES = listOf(
+            "android",
             "com.android.intentresolver",
             "com.google.android.intentresolver",
             "com.android.internal.app",

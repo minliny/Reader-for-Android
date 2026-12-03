@@ -74,7 +74,7 @@ class ReaderGoldenTest {
 
     companion object {
         private val manifestJson = Json { prettyPrint = true }
-        private val pins = Pins("44f45c837c3670806444966f8d53dcc136a36203", "00797043d3f992946fe196b23e62ef1e1fc5bb3c",
+        private val pins = Pins("1090e866b3f8ef67e9fe20ba152f3d89469da4b2", "00797043d3f992946fe196b23e62ef1e1fc5bb3c",
             "756a705881bb05725ff157491c3741c5d00417ec")
         private const val runtime = "Android API 35 / Robolectric 4.16.1 (MIT) / native Skia / zh-CN / mdpi"
         private const val rendering = "Production Compose/View content, Android Canvas to 1x ARGB_8888, exact pixels and SHA-256. Approved Android capture differs from iOS by system chrome, layout engines and symbols."

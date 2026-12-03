@@ -89,6 +89,11 @@ class ReaderM4SettingsUiContractTest {
         assertTrue(content.contains("ReaderShareOutcome.COPIED_SUMMARY"))
         assertTrue(content.contains("ReaderShareOutcome.COPY_FAILED"))
         assertTrue(content.contains("仅复制安全摘要，未复制完整备份"))
+        assertTrue(
+            "Deterministic Library47 source-group rejection must be reported without rollback",
+            content.contains("READER_M4_EXACT47_SOURCE_GROUPS_UNSUPPORTED") &&
+                content.contains("未改动现有书架与原书"),
+        )
     }
 
     @Test

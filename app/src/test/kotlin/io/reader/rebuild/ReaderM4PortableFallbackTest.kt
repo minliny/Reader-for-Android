@@ -25,6 +25,7 @@ import com.reader.core.protocol.ReaderM1Error
 import com.reader.core.protocol.ReaderM1ErrorDetails
 import io.reader.rebuild.core.CoreRejected
 import io.reader.rebuild.features.settings.ReaderM4Files
+import io.reader.rebuild.features.settings.READER_M4_EXACT47_SOURCE_GROUPS_UNSUPPORTED
 import io.reader.rebuild.features.settings.ReaderM4Json
 import io.reader.rebuild.features.settings.ReaderM4NativeBridge
 import io.reader.rebuild.features.settings.ReaderM4PendingException
@@ -301,6 +302,98 @@ class ReaderM4PortableFallbackTest {
         assertEquals(0, transport.storageApplyCalls)
         assertEquals(0, exportCalls)
         assertEquals(null, ReaderM4RestoreJournalStore(journalDirectory).read())
+    }
+
+    @Test
+    fun physicalStorageUnsupportedDoesNotFallBackToPortableRollback(): Unit = runBlocking {
+        val journalDirectory = temporary.newFolder("unsupported-physical-backup")
+        var exportCalls = 0
+        val transport = FallbackTransport().apply {
+            backupCreateHandler = {
+                throw coreRejected(ReaderErrorCode.INVALID_PARAMS, "physicalStorageUnsupported")
+            }
+        }
+        val bridge = object : ReaderM4NativeBridge {
+            override fun exportLibraryReadOnlyBytes(dataDirectory: String, password: String): ByteArray {
+                exportCalls++
+                return exportEnvelope(packageBytes())
+            }
+
+            override fun libraryBackupIdentity(dataDirectory: String): String =
+                error("unsupported physical storage must not read identity")
+        }
+        val failure = runCatching {
+            service(journalDirectory, transport, bridge).prepare(packageBytes(), "password")
+        }.exceptionOrNull()
+
+        assertTrue("Expected Core rejection, got $failure", failure is CoreRejected)
+        assertEquals(ReaderErrorCode.INVALID_PARAMS, (failure as CoreRejected).detail.code)
+        assertEquals("physicalStorageUnsupported", failure.detail.details?.reason)
+        assertEquals(1, transport.backupCreateCalls)
+        assertEquals(0, transport.backupRestoreCalls)
+        assertEquals(0, transport.storageExportCalls)
+        assertEquals(0, transport.storageApplyCalls)
+        assertEquals(0, exportCalls)
+        assertEquals(null, ReaderM4RestoreJournalStore(journalDirectory).read())
+    }
+
+    @Test
+    fun exact47SourceGroupRejectionIsTerminalWithoutRollbackOrRecovery(): Unit = runBlocking {
+        val journalDirectory = temporary.newFolder("exact47-terminal")
+        val store = ReaderM4RestoreJournalStore(journalDirectory)
+        val rawEvent = """
+            {"type":"error","protocolVersion":1,"requestId":9,"error":{
+              "code":"INTERNAL","message":"storage operation failed","retryable":true,
+              "details":{"reason":"libraryApplyFailed","category":"STORAGE_FAILURE",
+                "storageReason":"$READER_M4_EXACT47_SOURCE_GROUPS_UNSUPPORTED"}},
+              "deliveryId":9}
+        """.trimIndent()
+        val transport = FallbackTransport().apply {
+            backupCreateHandler = {
+                M4RuntimeStorageBackupCreateData(
+                    backupId = "b".repeat(32),
+                    sha256 = "c".repeat(64),
+                    schemaUserVersion = 47,
+                    bytes = 1,
+                )
+            }
+            restoreApplyHandler = {
+                throw coreRejected(
+                    ReaderErrorCode.INTERNAL,
+                    "libraryApplyFailed",
+                    "storage operation failed",
+                    rawEvent,
+                )
+            }
+            restoreStatusHandler = { missingStatus(it) }
+        }
+        val service = service(journalDirectory, transport, bridge())
+
+        val receipt = service.prepare(packageBytes(), "password")
+
+        assertEquals(ReaderM4RestorePhase.FAILED, receipt.phase)
+        assertEquals(READER_M4_EXACT47_SOURCE_GROUPS_UNSUPPORTED, receipt.failureCode)
+        assertEquals(ReaderM4ResourceRecoveryState.NOT_REQUIRED, receipt.resourceRecoveryState)
+        assertEquals(0, receipt.resourceRecoveryTotal)
+        assertEquals(1, transport.restoreApplyCalls)
+        assertEquals(2, transport.restoreStatusCalls)
+        assertEquals(0, transport.backupRestoreCalls)
+        assertEquals(0, transport.storageExportCalls)
+        assertEquals(0, transport.storageApplyCalls)
+        assertEquals(0, transport.resourceStatusCalls)
+        assertEquals(0, transport.resourcePersistCalls)
+        val failed = checkNotNull(store.read())
+        assertEquals(ReaderM4RestorePhase.FAILED, failed.phase)
+        assertEquals(READER_M4_EXACT47_SOURCE_GROUPS_UNSUPPORTED, failed.failureCode)
+        assertEquals(ReaderM4ResourceRecoveryState.NOT_REQUIRED, failed.resourceRecoveryState)
+
+        val resumed = service.resume("password")
+        assertEquals(ReaderM4RestorePhase.FAILED, resumed.phase)
+        assertEquals(READER_M4_EXACT47_SOURCE_GROUPS_UNSUPPORTED, resumed.failureCode)
+        assertEquals(1, transport.restoreApplyCalls)
+        assertEquals(2, transport.restoreStatusCalls)
+        assertTrue(service.clearTerminalJournal())
+        assertEquals(null, store.read())
     }
 
     private fun service(

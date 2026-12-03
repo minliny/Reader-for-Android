@@ -392,7 +392,7 @@ class NativeM2JourneyTest {
         try {
             val runtime = LibraryRuntime.open(File(home, "library"), HostCapabilityRouter(SystemSurfaceHost(), network), errors::add)
             try {
-                check(runtime.info.buildIdentity.gitCommit == "44f45c837c3670806444966f8d53dcc136a36203")
+                check(runtime.info.buildIdentity.gitCommit == "1090e866b3f8ef67e9fe20ba152f3d89469da4b2")
                 val layout = requireNotNull(runtime.admitted.observation.layout)
                 check(runtime.info.sqliteUserVersion == 47L && layout.layoutId == "reader-sqlite-47-remote")
                 println("M2_NATIVE_TARGET pid=${Process.myPid()} api=${Build.VERSION.SDK_INT} pageSize=${Os.sysconf(OsConstants._SC_PAGESIZE)}" +

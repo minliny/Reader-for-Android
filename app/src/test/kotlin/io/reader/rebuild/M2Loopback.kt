@@ -204,7 +204,7 @@ internal suspend fun openM2(home: File): Pair<LibraryRuntime, NetworkAndWebHost>
         network.close()
         throw failure
     }
-    check(hosted.info.buildIdentity.gitCommit == "44f45c837c3670806444966f8d53dcc136a36203")
+    check(hosted.info.buildIdentity.gitCommit == "1090e866b3f8ef67e9fe20ba152f3d89469da4b2")
     return hosted to network
 }
 
