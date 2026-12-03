@@ -24,6 +24,8 @@ internal fun ReaderTopBar(
     title: String,
     onBack: (() -> Unit)? = null,
     actions: @Composable () -> Unit = {},
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalReaderColors.current
     Row(
@@ -31,13 +33,19 @@ internal fun ReaderTopBar(
             .padding(end = ReaderDesignMetrics.spaceSmall.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (onBack != null) ReaderAction(ReaderIconRegistry.back, "返回", onBack)
-        else Spacer(Modifier.width(ReaderDesignMetrics.screenInset.dp))
+        when {
+            leading != null -> leading()
+            onBack != null -> ReaderAction(ReaderIconRegistry.back, "返回", onBack)
+            else -> Spacer(Modifier.width(ReaderDesignMetrics.screenInset.dp))
+        }
         Box(Modifier.weight(1f).padding(vertical = ReaderDesignMetrics.spaceExtraSmall.dp)) {
             Text(title, color = colors.primaryText, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                style = readerTextStyle(if (onBack == null) ReaderDesignMetrics.appTitle else ReaderDesignMetrics.pageTitle))
+                style = readerTextStyle(
+                    if (onBack == null && leading == null) ReaderDesignMetrics.appTitle
+                    else ReaderDesignMetrics.pageTitle,
+                ))
         }
-        actions()
+        (trailing ?: actions)()
     }
 }
 
