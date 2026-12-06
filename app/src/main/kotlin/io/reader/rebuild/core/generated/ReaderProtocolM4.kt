@@ -1,8 +1,8 @@
 // GENERATED FILE — DO NOT EDIT.
 // Generator: scripts/generate-protocol-bindings.mjs
 // Inputs and SHA-256 fingerprints:
-//   protocol/reader-command.schema.json  a082155f5d35b3a41fea959caf831b042d6977628a6fc09e37d8136878501978
-//   protocol/reader-event.schema.json  26a4bc05746fad1493d29b758ac2d5ec8846c22bcf6de8bf4ccd6340a1cea0a1
+//   protocol/reader-command.schema.json  163803aec8e4950c75a7f1d214f3724d296ee782c9395e20391e0015a5cd774b
+//   protocol/reader-event.schema.json  2cc92bfb38e2f1505288fb52a26bd81bb7ad08fa73236a58af173670168c64aa
 //   protocol/reader-runtime-config.schema.json  7f80c3a548f71ab2b5d4415af83579f03c725cb0bec0fc72a1e7dc6e91368afa
 //   protocol/reader-m2-bindings.schema.json  c0b186444af2c1e8facaa385f27393d66e6a573be1d1399ba86831be93b339aa
 //   protocol/reader-m2-host.schema.json  f74615cd4fa59a1d5b284f36cc958fa05c55432e9d9d773a1540c2114de4ea98
@@ -420,9 +420,8 @@ public class M4RuntimeStorageBackupCreateParams
 public data class M4RuntimeStorageBackupCreateData(
     public val backupId: String,
     public val sha256: String,
-    @Required
-    public val format: M4RuntimeStorageBackupCreateDataFormat = M4RuntimeStorageBackupCreateDataFormat.LIBRARY47,
-    public val schemaUserVersion: Long,
+    public val format: M4RuntimeStorageBackupCreateDataFormat,
+    public val schemaUserVersion: M4RuntimeStorageBackupCreateDataSchemaUserVersion,
     public val bytes: Long,
 )
 
@@ -430,12 +429,31 @@ public data class M4RuntimeStorageBackupCreateData(
 @Serializable
 public enum class M4RuntimeStorageBackupCreateDataFormat(public val wireValue: String) {
     @SerialName("library47") LIBRARY47("library47"),
+    @SerialName("library48") LIBRARY48("library48"),
     ;
     public companion object {
         private val BY_WIRE: Map<String, M4RuntimeStorageBackupCreateDataFormat> =
             values().associateBy(M4RuntimeStorageBackupCreateDataFormat::wireValue)
         /** Returns null for a wire value outside the frozen v1 schema. */
         public fun fromWire(value: String): M4RuntimeStorageBackupCreateDataFormat? = BY_WIRE[value]
+    }
+}
+
+@Serializable(with = M4RuntimeStorageBackupCreateDataSchemaUserVersionSerializer::class)
+public enum class M4RuntimeStorageBackupCreateDataSchemaUserVersion(public val wireValue: Long) {
+    V47(47L),
+    V48(48L),
+}
+
+public object M4RuntimeStorageBackupCreateDataSchemaUserVersionSerializer : KSerializer<M4RuntimeStorageBackupCreateDataSchemaUserVersion> {
+    override val descriptor: SerialDescriptor = kotlinx.serialization.descriptors.PrimitiveSerialDescriptor(
+        "M4RuntimeStorageBackupCreateDataSchemaUserVersion", kotlinx.serialization.descriptors.PrimitiveKind.LONG,
+    )
+    override fun serialize(encoder: Encoder, value: M4RuntimeStorageBackupCreateDataSchemaUserVersion) = encoder.encodeLong(value.wireValue)
+    override fun deserialize(decoder: Decoder): M4RuntimeStorageBackupCreateDataSchemaUserVersion {
+        val wire = decoder.decodeLong()
+        return M4RuntimeStorageBackupCreateDataSchemaUserVersion.entries.firstOrNull { it.wireValue == wire }
+            ?: throw SerializationException("Unknown M4RuntimeStorageBackupCreateDataSchemaUserVersion value: $wire")
     }
 }
 
@@ -449,9 +467,8 @@ public data class M4RuntimeStorageBackupRestoreParams(
 public data class M4RuntimeStorageBackupRestoreData(
     public val backupId: String,
     public val sha256: String,
-    @Required
-    public val format: M4RuntimeStorageBackupRestoreDataFormat = M4RuntimeStorageBackupRestoreDataFormat.LIBRARY47,
-    public val schemaUserVersion: Long,
+    public val format: M4RuntimeStorageBackupRestoreDataFormat,
+    public val schemaUserVersion: M4RuntimeStorageBackupRestoreDataSchemaUserVersion,
     public val restored: Boolean,
     public val revokedResourceGrants: Long,
     public val resourceEvidenceRequiringValidation: Long,
@@ -461,11 +478,30 @@ public data class M4RuntimeStorageBackupRestoreData(
 @Serializable
 public enum class M4RuntimeStorageBackupRestoreDataFormat(public val wireValue: String) {
     @SerialName("library47") LIBRARY47("library47"),
+    @SerialName("library48") LIBRARY48("library48"),
     ;
     public companion object {
         private val BY_WIRE: Map<String, M4RuntimeStorageBackupRestoreDataFormat> =
             values().associateBy(M4RuntimeStorageBackupRestoreDataFormat::wireValue)
         /** Returns null for a wire value outside the frozen v1 schema. */
         public fun fromWire(value: String): M4RuntimeStorageBackupRestoreDataFormat? = BY_WIRE[value]
+    }
+}
+
+@Serializable(with = M4RuntimeStorageBackupRestoreDataSchemaUserVersionSerializer::class)
+public enum class M4RuntimeStorageBackupRestoreDataSchemaUserVersion(public val wireValue: Long) {
+    V47(47L),
+    V48(48L),
+}
+
+public object M4RuntimeStorageBackupRestoreDataSchemaUserVersionSerializer : KSerializer<M4RuntimeStorageBackupRestoreDataSchemaUserVersion> {
+    override val descriptor: SerialDescriptor = kotlinx.serialization.descriptors.PrimitiveSerialDescriptor(
+        "M4RuntimeStorageBackupRestoreDataSchemaUserVersion", kotlinx.serialization.descriptors.PrimitiveKind.LONG,
+    )
+    override fun serialize(encoder: Encoder, value: M4RuntimeStorageBackupRestoreDataSchemaUserVersion) = encoder.encodeLong(value.wireValue)
+    override fun deserialize(decoder: Decoder): M4RuntimeStorageBackupRestoreDataSchemaUserVersion {
+        val wire = decoder.decodeLong()
+        return M4RuntimeStorageBackupRestoreDataSchemaUserVersion.entries.firstOrNull { it.wireValue == wire }
+            ?: throw SerializationException("Unknown M4RuntimeStorageBackupRestoreDataSchemaUserVersion value: $wire")
     }
 }
