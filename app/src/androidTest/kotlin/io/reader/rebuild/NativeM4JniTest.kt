@@ -131,62 +131,71 @@ class NativeM4JniTest {
                     " shelfSame=true originalSame=true progressSame=true",
             )
 
-            val rollbackTransport = RecordingTransport(
-                delegate = CoreReaderM4Transport(source.core),
-                failFirstApplyBeforeDelegate = true,
-            )
-            val rollbackCoordinator = coordinator(
-                runtime = source,
-                cache = File(sourceRoot, "rollback-cache"),
-                originals = sourceOriginals,
-                journal = File(sourceRoot, "RollbackM4/RestoreJournal"),
-                transport = rollbackTransport,
-            )
-            val rollback = rollbackCoordinator.prepare(exported.packageFile.readBytes(), PASSWORD)
+            val rollbackTransport = RecordingTransport(CoreReaderM4Transport(source.core), failFirstApplyBeforeDelegate = true)
+            val rollbackCoordinator = coordinator(source, File(sourceRoot, "rollback-cache"), sourceOriginals,
+                File(sourceRoot, "RollbackM4/RestoreJournal"), rollbackTransport)
+            val preparedFail = rollbackCoordinator.prepare(exported.packageFile.readBytes(), PASSWORD)
+            assertEquals(ReaderM4RestorePhase.FAILED, preparedFail.phase)
+            assertEquals(1, rollbackTransport.backupCreateCalls)
+            assertEquals(0, rollbackTransport.backupRestoreCalls)
+            val liveDbBeforeWrite = requireNotNull(rollbackCoordinator.currentJournal()?.rollbackLiveDb)
+            assertEquals(liveDbBeforeWrite, rollbackCoordinator.observeLiveDatabase())
+            val session = ReadingSessionCoordinator(source.core, FileAndAssetHost(File(sourceRoot, "Documents")))
+            val chapter = session.text(imported.bookId, 0)
+            assertTrue(session.save(chapter, imported.scalar + 1).await().stored)
+            val stateAfterWrite = libraryState(source, imported.bookId, imported.originalFile)
+            assertEquals(imported.scalar + 1, stateAfterWrite.offset)
+            assertNotEquals(liveDbBeforeWrite, rollbackCoordinator.observeLiveDatabase())
+            val blocked = expectFailure("explicit rollback after post-backup write") {
+                rollbackCoordinator.rollbackExplicit(liveDbBeforeWrite, PASSWORD)
+            }
+            assertTrue(blocked is ReaderM4ValidationException && blocked.message == READER_M4_ROLLBACK_LIVE_DB_CHANGED)
+            assertEquals(0, rollbackTransport.backupRestoreCalls)
+            assertEquals(stateAfterWrite, libraryState(source, imported.bookId, imported.originalFile))
+            assertTrue(rollbackCoordinator.clearTerminalJournal())
+
+            val explicitTransport = RecordingTransport(CoreReaderM4Transport(source.core), failFirstApplyBeforeDelegate = true)
+            val explicitCoordinator = coordinator(source, File(sourceRoot, "explicit-rollback-cache"), sourceOriginals,
+                File(sourceRoot, "ExplicitRollbackM4/RestoreJournal"), explicitTransport)
+            assertEquals(ReaderM4RestorePhase.FAILED, explicitCoordinator.prepare(exported.packageFile.readBytes(), PASSWORD).phase)
+            assertEquals(0, explicitTransport.backupRestoreCalls)
+            val rollback = explicitCoordinator.rollbackExplicit(
+                requireNotNull(explicitCoordinator.currentJournal()?.rollbackLiveDb), PASSWORD)
             assertEquals(ReaderM4RestorePhase.ROLLED_BACK, rollback.phase)
             assertTrue(rollback.commitStatus == null)
-            assertEquals(1, rollbackTransport.backupCreateCalls)
-            val physicalBackup = requireNotNull(rollbackTransport.lastBackupCreate)
-            assertEquals(null, rollbackTransport.backupCreateRejectedCode)
-            assertEquals(null, rollbackTransport.backupCreateRejectedReason)
-            assertEquals(1, rollbackTransport.backupRestoreCalls)
-            assertEquals(0, rollbackTransport.storageExportCalls)
-            assertEquals(0, rollbackTransport.storageApplyCalls)
-            assertEquals(1, rollbackTransport.restoreApplyCalls)
-            assertEquals(0, rollbackTransport.restoreApplyDelegated)
+            assertEquals(1, explicitTransport.backupCreateCalls)
+            val physicalBackup = requireNotNull(explicitTransport.lastBackupCreate)
+            assertEquals(null, explicitTransport.backupCreateRejectedCode)
+            assertEquals(null, explicitTransport.backupCreateRejectedReason)
+            assertEquals(1, explicitTransport.backupRestoreCalls)
+            assertEquals(0, explicitTransport.storageExportCalls)
+            assertEquals(0, explicitTransport.storageApplyCalls)
+            assertEquals(1, explicitTransport.restoreApplyCalls)
+            assertEquals(0, explicitTransport.restoreApplyDelegated)
             assertEquals(physicalBackup.backupId, rollback.rollbackBackupId)
-            assertTrue(physicalBackup.backupId.matches(BACKUP_ID_32))
-            assertTrue(physicalBackup.sha256.matches(HEX_64))
+            assertTrue(physicalBackup.backupId.matches(BACKUP_ID_32) && physicalBackup.sha256.matches(HEX_64))
             assertEquals(physicalBackup.sha256, rollback.rollbackBackupSha256)
             assertEquals("library47", physicalBackup.format.wireValue)
             assertEquals(47L, physicalBackup.schemaUserVersion)
             assertTrue(physicalBackup.bytes > 0)
             assertPhysicalBackupReceipt(source, physicalBackup)
-            assertTrue(rollback.rollbackBackupSha256.matches(HEX_64))
-            val rollbackJournal = requireNotNull(rollbackCoordinator.currentJournal())
+            val rollbackJournal = requireNotNull(explicitCoordinator.currentJournal())
             assertEquals(ReaderM4RestorePhase.ROLLED_BACK, rollbackJournal.phase)
             assertEquals(ReaderM4RollbackKind.PHYSICAL, rollbackJournal.rollbackKind)
             assertEquals(physicalBackup.backupId, rollbackJournal.rollbackBackupId)
             assertEquals(rollback.rollbackBackupSha256, rollbackJournal.rollbackBackupSha256)
             assertEquals(null, rollbackJournal.rollbackMetadataSha256)
-            assertEquals(
-                "Physical rollback did not restore the exact shelf/original/progress state",
-                sourceBefore,
-                libraryState(source, imported.bookId, imported.originalFile),
-            )
+            assertEquals(stateAfterWrite, libraryState(source, imported.bookId, imported.originalFile))
             println(
                 "M4_NATIVE_ROLLBACK pid=${Process.myPid()} capability=library47" +
                     " physicalCreate=true physicalBackupId=${physicalBackup.backupId}" +
                     " physicalBackupSha=${physicalBackup.sha256} physicalReceipt=0600 backupDir=0700" +
-                    " pending=false backupCreate=${rollbackTransport.backupCreateCalls}" +
-                    " backupRestore=${rollbackTransport.backupRestoreCalls}" +
-                    " storageExport=${rollbackTransport.storageExportCalls}" +
-                    " storageApply=${rollbackTransport.storageApplyCalls}" +
-                    " restoreApply=${rollbackTransport.restoreApplyCalls}" +
-                    " restoreApplyDelegated=${rollbackTransport.restoreApplyDelegated}" +
+                    " preparePhase=failed postWriteBlocked=true pending=false" +
+                    " backupCreate=${explicitTransport.backupCreateCalls} backupRestore=${explicitTransport.backupRestoreCalls}" +
+                    " storageExport=${explicitTransport.storageExportCalls} storageApply=${explicitTransport.storageApplyCalls}" +
+                    " restoreApply=${explicitTransport.restoreApplyCalls} restoreApplyDelegated=${explicitTransport.restoreApplyDelegated}" +
                     " phase=${rollback.phase.wire} rollbackKind=${rollback.rollbackKind.wire}" +
-                    " recovery=${rollback.resourceRecoveryState.wire}" +
-                    " shelfSame=true originalSame=true progressSame=true",
+                    " recovery=${rollback.resourceRecoveryState.wire} shelfSame=true originalSame=true progressSame=true",
             )
 
             val restored = restoreInto(
@@ -678,14 +687,7 @@ class NativeM4JniTest {
         originals: File,
         journal: File,
         transport: ReaderM4Transport,
-    ): ReaderM4Coordinator = coordinator(
-        runtime.core,
-        runtime.directory,
-        cache,
-        originals,
-        journal,
-        transport,
-    )
+    ): ReaderM4Coordinator = coordinator(runtime.core, runtime.directory, cache, originals, journal, transport)
 
     private fun coordinator(
         core: CoreRuntimeActor,
@@ -697,14 +699,7 @@ class NativeM4JniTest {
     ): ReaderM4Coordinator {
         check(cache.mkdirs() || cache.isDirectory)
         check(originals.mkdirs() || originals.isDirectory)
-        return ReaderM4Coordinator(
-            core = core,
-            dataDirectory = dataDirectory,
-            originalsDirectory = originals,
-            appCacheDirectory = cache,
-            journalDirectory = journal,
-            transport = transport,
-        )
+        return ReaderM4Coordinator(core, dataDirectory, originals, cache, journal, transport = transport)
     }
 
     private fun verifyTarget(runtime: LibraryRuntime) {
@@ -749,7 +744,7 @@ class NativeM4JniTest {
 
     private companion object {
         const val PASSWORD = "m4-test-password"
-        const val CORE_COMMIT = "1090e866b3f8ef67e9fe20ba152f3d89469da4b2"
+        const val CORE_COMMIT = "da00b16aa7127c7080e87f008fb3071829b61940"
         const val PHASE_WRITE = "write"
         const val PHASE_COLD = "cold"
         const val CHECKPOINT = "m4-cold-checkpoint.properties"
@@ -764,13 +759,9 @@ class NativeM4JniTest {
         val BACKUP_ID_32 = Regex("[0-9a-f]{32}")
         val BOOK_TEXT = buildString {
             append("第一章 真实本地书籍\n\n")
-            repeat(24) { index ->
-                append("第${index + 1}段：墨纸青松下的真实 UTF-8 文本，用于验证 M4 导出、恢复与物理回滚。\n")
-            }
+            repeat(24) { append("第${it + 1}段：墨纸青松下的真实 UTF-8 文本，用于验证 M4 导出、恢复与物理回滚。\n") }
             append("\n第二章 继续阅读\n\n")
-            repeat(24) { index ->
-                append("第${index + 1}段：冷启动续办必须复用真实 Core 状态，不能重复派发 apply。\n")
-            }
+            repeat(24) { append("第${it + 1}段：冷启动续办必须复用真实 Core 状态，不能重复派发 apply。\n") }
         }
     }
 }

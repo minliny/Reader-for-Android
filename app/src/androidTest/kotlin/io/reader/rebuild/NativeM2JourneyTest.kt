@@ -137,7 +137,7 @@ class NativeM2JourneyTest {
 
             val subscription = 8042L
             check(sources.saveSubscription(M2RuleSubPutParams(subscription, name = "回环规则",
-                url = "$origin/rules/v1", type = 3L)) is M2RulesMutationReceiptRuleSubPut)
+                url = "$origin/rules/v1", type = 0L)) is M2RulesMutationReceiptRuleSubPut)
             val v1 = sources.fetchSubscriptionPreview(subscription, "$origin/rules/v1")
             val initial = v1.changes.single { it.kind == M2RuleSubUpdateChangeKind.ADDED }
             check(sources.confirmSubscription(v1, listOf(initial.sourceId)) is M2RulesMutationReceiptRuleSubUpdateApplyV1)
@@ -392,7 +392,7 @@ class NativeM2JourneyTest {
         try {
             val runtime = LibraryRuntime.open(File(home, "library"), HostCapabilityRouter(SystemSurfaceHost(), network), errors::add)
             try {
-                check(runtime.info.buildIdentity.gitCommit == "1090e866b3f8ef67e9fe20ba152f3d89469da4b2")
+                check(runtime.info.buildIdentity.gitCommit == "da00b16aa7127c7080e87f008fb3071829b61940")
                 val layout = requireNotNull(runtime.admitted.observation.layout)
                 check(runtime.info.sqliteUserVersion == 47L && layout.layoutId == "reader-sqlite-47-remote")
                 println("M2_NATIVE_TARGET pid=${Process.myPid()} api=${Build.VERSION.SDK_INT} pageSize=${Os.sysconf(OsConstants._SC_PAGESIZE)}" +

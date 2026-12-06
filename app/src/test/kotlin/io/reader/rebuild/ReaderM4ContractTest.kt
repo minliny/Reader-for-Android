@@ -34,6 +34,8 @@ import com.reader.core.protocol.ReaderProtocolJson
 import io.reader.rebuild.features.settings.ReaderM4Files
 import io.reader.rebuild.features.settings.ReaderM4Json
 import io.reader.rebuild.features.settings.ReaderM4JournalConflictException
+import io.reader.rebuild.features.settings.ReaderM4LiveDatabaseProof
+import io.reader.rebuild.features.settings.ReaderM4LiveDbObserver
 import io.reader.rebuild.features.settings.ReaderM4OriginalCoverage
 import io.reader.rebuild.features.settings.ReaderM4OriginalDescriptor
 import io.reader.rebuild.features.settings.ReaderM4ParentStatus
@@ -414,7 +416,7 @@ class ReaderM4ContractTest {
     }
 
     @Test
-    fun definiteApplyFailureRestoresPhysicalRollbackAndMarksJournalRolledBack() = runBlocking {
+    fun definiteApplyFailureDoesNotAutoRollbackAndExplicitRollbackRestores(): Unit = runBlocking {
         val packageBytes = packageBytes()
         val journalDirectory = temporary.newFolder("rollback-journal")
         var rollbackRestored = false
@@ -435,8 +437,12 @@ class ReaderM4ContractTest {
         val store = ReaderM4RestoreJournalStore(journalDirectory)
         val service = restoreService(journalDirectory, fake)
 
-        val receipt = service.prepare(packageBytes, "password")
+        val failed = service.prepare(packageBytes, "password")
+        assertEquals(ReaderM4RestorePhase.FAILED, failed.phase)
+        assertEquals(false, rollbackRestored)
+        assertEquals(ReaderM4RestorePhase.FAILED, store.read()?.phase)
 
+        val receipt = service.rollbackExplicit(testLiveDbProof(), "password")
         assertTrue(rollbackRestored)
         assertEquals(ReaderM4RestorePhase.ROLLED_BACK, receipt.phase)
         assertEquals(ReaderM4RestorePhase.ROLLED_BACK, store.read()?.phase)
@@ -460,7 +466,8 @@ class ReaderM4ContractTest {
         }
         val service = restoreService(journalDirectory, fake)
 
-        val receipt = service.prepare(packageBytes(), "password")
+        assertEquals(ReaderM4RestorePhase.FAILED, service.prepare(packageBytes(), "password").phase)
+        val receipt = service.rollbackExplicit(testLiveDbProof(), "password")
         val journal = checkNotNull(ReaderM4RestoreJournalStore(journalDirectory).read())
 
         assertEquals(ReaderM4ResourceRecoveryState.PENDING, receipt.resourceRecoveryState)
@@ -499,7 +506,8 @@ class ReaderM4ContractTest {
         }
         val service = restoreService(journalDirectory, fake, bridge)
 
-        val rolledBack = service.prepare(packageBytes(), "password")
+        assertEquals(ReaderM4RestorePhase.FAILED, service.prepare(packageBytes(), "password").phase)
+        val rolledBack = service.rollbackExplicit(testLiveDbProof(), "password")
         assertEquals(ReaderM4ResourceRecoveryState.PENDING, rolledBack.resourceRecoveryState)
 
         val resumed = service.resume("resume-password")
@@ -548,7 +556,8 @@ class ReaderM4ContractTest {
         }
         val service = restoreService(journalDirectory, fake, bridge)
 
-        service.prepare(packageBytes(), "password")
+        assertEquals(ReaderM4RestorePhase.FAILED, service.prepare(packageBytes(), "password").phase)
+        service.rollbackExplicit(testLiveDbProof(), "password")
         val resumed = service.resume("resume-password")
 
         assertEquals(ReaderM4ResourceRecoveryState.PENDING, resumed.resourceRecoveryState)
@@ -661,6 +670,14 @@ class ReaderM4ContractTest {
                 error("physical rollback must not read identity")
         },
         transport = transport,
+        liveDbObserver = ReaderM4LiveDbObserver { testLiveDbProof() },
+    )
+
+    private fun testLiveDbProof() = ReaderM4LiveDatabaseProof(
+        databaseIdentity = "1".repeat(64),
+        libraryId = "2".repeat(32),
+        writerInstanceId = "3".repeat(64),
+        writeGeneration = "1:${"4".repeat(64)}",
     )
 
     private fun physicalTransport() = FakeTransport().apply {
@@ -701,64 +718,30 @@ class ReaderM4ContractTest {
     }
 
     private fun physicalCoreInfo() = CoreInfoData(
-        abiVersion = 1,
-        protocolVersion = 1,
-        buildVersion = "test",
-        buildIdentity = CoreBuildIdentity(
-            schemaVersion = 1,
-            buildId = "a".repeat(64),
-            gitCommit = "test",
-            gitDirty = false,
-            cargoLockSha256 = "b".repeat(64),
-            protocolSha256 = "c".repeat(64),
-            rustProfile = "release",
-        ),
+        abiVersion = 1, protocolVersion = 1, buildVersion = "test",
+        buildIdentity = CoreBuildIdentity(1, "a".repeat(64), "test", false, "b".repeat(64), "c".repeat(64), "release"),
         capabilities = emptyList(),
         storageFormat = CoreStorageFormatInfo(
-            format = CoreStorageFormatInfoFormat.LIBRARY47,
-            portableSnapshotSupported = true,
+            format = CoreStorageFormatInfoFormat.LIBRARY47, portableSnapshotSupported = true,
             capabilities = CoreStorageCapabilities(
-                logicalExport = true,
-                logicalRestore = true,
-                legacyHostImport = true,
-                physicalBackup = true,
-                physicalRestore = true,
-                webdavConfigRestore = false,
-                activeLibrarySync = false,
-                logicalExportRequiresDataPreflight = false,
-                logicalRestoreRequiresCompleteCoverage = false,
-                resourceEvidenceOnly = false,
+                logicalExport = true, logicalRestore = true, legacyHostImport = true,
+                physicalBackup = true, physicalRestore = true, webdavConfigRestore = false,
+                activeLibrarySync = false, logicalExportRequiresDataPreflight = false,
+                logicalRestoreRequiresCompleteCoverage = false, resourceEvidenceOnly = false,
                 externalFilesIncluded = false,
             ),
         ),
     )
 
-    private fun packageBytes(): ByteArray = """
-        {
-          "format": "reader.library.package",
-          "formatVersion": 2,
-          "header": {
-            "version": 1,
-            "scope": "coreLibraryMetadata",
-            "projectionVersion": 1,
-            "createdAtUnixMillis": 1,
-            "producer": {"coreBuildVersion": "test", "coreBuildId": "${"a".repeat(64)}"},
-            "metadataSchemaVersion": 1,
-            "configSchemaVersion": 2,
-            "hostCapture": "notSelected",
-            "hostSchemaVersion": null,
-            "resources": "notIncluded"
-          },
-          "sealed": {
-            "kdf": "pbkdf2-hmac-sha256",
-            "iterations": 600000,
-            "aead": "aes-256-gcm",
-            "saltBase64": "${"A".repeat(24)}",
-            "nonceBase64": "${"B".repeat(16)}",
-            "ciphertextBase64": "${"C".repeat(24)}"
-          }
-        }
-    """.trimIndent().toByteArray()
+    private fun packageBytes(): ByteArray = (
+        """{"format":"reader.library.package","formatVersion":2,"header":{"version":1,""" +
+            """"scope":"coreLibraryMetadata","projectionVersion":1,"createdAtUnixMillis":1,""" +
+            """"producer":{"coreBuildVersion":"test","coreBuildId":"${"a".repeat(64)}"},""" +
+            """"metadataSchemaVersion":1,"configSchemaVersion":2,"hostCapture":"notSelected",""" +
+            """"hostSchemaVersion":null,"resources":"notIncluded"},"sealed":{"kdf":"pbkdf2-hmac-sha256",""" +
+            """"iterations":600000,"aead":"aes-256-gcm","saltBase64":"${"A".repeat(24)}",""" +
+            """"nonceBase64":"${"B".repeat(16)}","ciphertextBase64":"${"C".repeat(24)}"}}"""
+        ).toByteArray()
 
     private fun exportEnvelope(content: ByteArray): ByteArray = JSONObject()
         .put("schemaVersion", 1)

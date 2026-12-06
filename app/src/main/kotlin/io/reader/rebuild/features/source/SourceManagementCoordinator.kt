@@ -421,13 +421,21 @@ internal class SourceManagementCoordinator(
 
     suspend fun subscriptions() = core.call(ReaderM2.ruleSubList, M2EmptyParams())
     suspend fun saveSubscription(params: M2RuleSubPutParams): M2RulesMutationReceipt {
-        require(params.type == 3L)
-        return apply(M2RulesMutationRuleSubPut(params = params))
+        require(params.type == BOOK_SOURCE_SUBSCRIPTION_TYPE || params.type == LEGACY_BOOK_SOURCE_SUBSCRIPTION_TYPE)
+        val normalized = if (params.type == LEGACY_BOOK_SOURCE_SUBSCRIPTION_TYPE) {
+            params.copy(type = BOOK_SOURCE_SUBSCRIPTION_TYPE)
+        } else {
+            params
+        }
+        return apply(M2RulesMutationRuleSubPut(params = normalized))
     }
     suspend fun saveSubscription(name: String, url: String, existing: M2RuleSubData?): M2RulesMutationReceipt {
-        require(existing == null || existing.type == 3L)
+        require(existing == null || existing.isBookSourceSubscription())
         val id = existing?.id ?: Random.nextLong(1L, Long.MAX_VALUE / 1024)
-        val params = M2RuleSubPutParams(id, name, url, 3L, existing?.customOrder, existing?.autoUpdate, existing?.update)
+        val params = M2RuleSubPutParams(
+            id, name, url, BOOK_SOURCE_SUBSCRIPTION_TYPE,
+            existing?.customOrder, existing?.autoUpdate, existing?.update,
+        )
         return apply(M2RulesMutationRuleSubPut(params = params)) {
             check(core.call(ReaderM2.ruleSubGet, M2RuleSubKeyParams(id)).sub == existing) {
                 "The subscription changed after editing began"
@@ -444,7 +452,7 @@ internal class SourceManagementCoordinator(
         })
 
     suspend fun fetchSubscriptionPreview(sub: M2RuleSubData): M2RuleSubUpdatePreviewData {
-        require(sub.type == 3L)
+        require(sub.isBookSourceSubscription())
         val subscriptionUrl = requireNotNull(sub.url) { "Subscription URL is required" }
         val head = core.call(ReaderM2.rulesMutationQuery, M2RulesMutationQueryParams()).head
         val document = requireNotNull(network.fetch(M2HostHttpRequest(url = subscriptionUrl, timeoutMs = 30_000)).body) {
@@ -523,3 +531,9 @@ internal class SourceManagementCoordinator(
     }
 
 }
+
+internal const val BOOK_SOURCE_SUBSCRIPTION_TYPE = 0L
+internal const val LEGACY_BOOK_SOURCE_SUBSCRIPTION_TYPE = 3L
+
+internal fun M2RuleSubData.isBookSourceSubscription(): Boolean =
+    type == BOOK_SOURCE_SUBSCRIPTION_TYPE || type == LEGACY_BOOK_SOURCE_SUBSCRIPTION_TYPE

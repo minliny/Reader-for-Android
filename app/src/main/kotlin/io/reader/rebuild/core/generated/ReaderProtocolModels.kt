@@ -1,10 +1,10 @@
 // GENERATED FILE — DO NOT EDIT.
 // Generator: scripts/generate-protocol-bindings.mjs
 // Inputs and SHA-256 fingerprints:
-//   protocol/reader-command.schema.json  d11342ef524bf1c05ebe7132dad5b8687377dbe9eaa033ec85b4319fba46a7e7
-//   protocol/reader-event.schema.json  28e5f6e816449c85fba071e1446b066a8b4a1e78a8eead19250e3758501cd1ab
+//   protocol/reader-command.schema.json  a082155f5d35b3a41fea959caf831b042d6977628a6fc09e37d8136878501978
+//   protocol/reader-event.schema.json  26a4bc05746fad1493d29b758ac2d5ec8846c22bcf6de8bf4ccd6340a1cea0a1
 //   protocol/reader-runtime-config.schema.json  7f80c3a548f71ab2b5d4415af83579f03c725cb0bec0fc72a1e7dc6e91368afa
-//   protocol/reader-m2-bindings.schema.json  ad799ac3aa564af6cb837b58203882b9ca948fc3b44282487dd1e9098a34fa16
+//   protocol/reader-m2-bindings.schema.json  c0b186444af2c1e8facaa385f27393d66e6a573be1d1399ba86831be93b339aa
 //   protocol/reader-m2-host.schema.json  f74615cd4fa59a1d5b284f36cc958fa05c55432e9d9d773a1540c2114de4ea98
 //   protocol/reader-m2-sources.schema.json  9c18d4b3f6f9d69fa1bfbc2652afca6d247b1f4660dce8a9afc766d041786e60
 //   protocol/reader-m2-source-receipts.schema.json  ec7eb3696e653992272bd7cbf8117fa525704a73ec384e2183dbec716aa786cc
@@ -15,7 +15,7 @@
 //   protocol/reader-m3-manga.schema.json  6b4f2724126b1beddd69192908ee690aca37f2b9775d2297c98fcabb49d115a7
 //   protocol/reader-m3-speech.schema.json  2b4f58a59c1329782fa90bd271217d2187a292171577cc9cb89cac1dbc54fed4
 //   protocol/reader-m3-reading-entry.schema.json  cb9f04605baf3975d109703c32da3e955aed6957d0f481757645be7a1691641e
-//   protocol/reader-m4-bindings.schema.json  6b1d48f92685348c3e27deb3178671af10ff3a8aa3d4e7fbe9c6ffc834971137
+//   protocol/reader-m4-bindings.schema.json  04efa843744517f9f71d53804deb0a7ed908f3ac1f70fa4f0190875ce5c2066d
 // Package: com.reader.core.protocol (new namespace; no conflict with the
 // hand-written com.reader.core JNI wrapper).
 @file:OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
@@ -41,7 +41,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
-/** Every command method declared by reader-command.schema.json (257). */
+/** Every command method declared by reader-command.schema.json (261). */
 @Serializable
 public enum class ReaderCommandMethod(public val wireValue: String) {
     @SerialName("book-highlight.create") BOOK_HIGHLIGHT_CREATE("book-highlight.create"),
@@ -77,6 +77,8 @@ public enum class ReaderCommandMethod(public val wireValue: String) {
     @SerialName("cache.download.pause") CACHE_DOWNLOAD_PAUSE("cache.download.pause"),
     @SerialName("cache.download.resume") CACHE_DOWNLOAD_RESUME("cache.download.resume"),
     @SerialName("cache.storage.cleanup") CACHE_STORAGE_CLEANUP("cache.storage.cleanup"),
+    @SerialName("cache.storage.cleanup.operation.query") CACHE_STORAGE_CLEANUP_OPERATION_QUERY("cache.storage.cleanup.operation.query"),
+    @SerialName("cache.storage.cleanup.operation.settle") CACHE_STORAGE_CLEANUP_OPERATION_SETTLE("cache.storage.cleanup.operation.settle"),
     @SerialName("cache.storage.summary") CACHE_STORAGE_SUMMARY("cache.storage.summary"),
     @SerialName("change.bookSource") CHANGE_BOOK_SOURCE("change.bookSource"),
     @SerialName("change.cover") CHANGE_COVER("change.cover"),
@@ -102,6 +104,8 @@ public enum class ReaderCommandMethod(public val wireValue: String) {
     @SerialName("import.parse") IMPORT_PARSE("import.parse"),
     @SerialName("import.persist") IMPORT_PERSIST("import.persist"),
     @SerialName("import.rollback") IMPORT_ROLLBACK("import.rollback"),
+    @SerialName("import.transaction.query") IMPORT_TRANSACTION_QUERY("import.transaction.query"),
+    @SerialName("library.package.export") LIBRARY_PACKAGE_EXPORT("library.package.export"),
     @SerialName("library.package.inspect") LIBRARY_PACKAGE_INSPECT("library.package.inspect"),
     @SerialName("library.package.restore.apply") LIBRARY_PACKAGE_RESTORE_APPLY("library.package.restore.apply"),
     @SerialName("library.package.restore.status") LIBRARY_PACKAGE_RESTORE_STATUS("library.package.restore.status"),
@@ -390,7 +394,6 @@ public object ReaderAdvertisedCapabilities {
         "http.execute",
         "runtime.config.v1",
         "remote.reading.v1",
-        "rss.v1",
         "sync.v1",
         "local_book.v1",
         "bookshelf.v1",
@@ -426,7 +429,6 @@ public object ReaderAdvertisedCapabilities {
         "source.group.metadata.v1",
         "rules.mutation.source-groups.v1",
         "bookshelf.removalMutation.v1",
-        "rules.mutation.rss-management.v1",
         "rules.mutation.directory-rules.v1",
         "library.metadataRestore.status.v1",
         "library.metadataRestore.apply.v1",
@@ -443,6 +445,7 @@ public object ReaderAdvertisedCapabilities {
         "source.check.report.clear.v1",
         "source.import.conditional.v1",
         "source.list.summary.v1",
+        "cache.storage.cleanup.operation.v1",
     )
 }
 
@@ -478,9 +481,13 @@ public object ReaderResultDataDefs {
         "cache.download.pause" to "CacheDownloadTaskResult",
         "cache.download.resume" to "CacheDownloadTaskResult",
         "cache.storage.cleanup" to "CacheStorageData",
+        "cache.storage.cleanup.operation.query" to "CacheStorageCleanupOperationReceipt",
+        "cache.storage.cleanup.operation.settle" to "CacheStorageCleanupOperationReceipt",
         "cache.storage.summary" to "CacheStorageData",
         "chapter.content" to "ChapterContentData",
         "core.info" to "CoreInfoData",
+        "import.transaction.query" to "ImportTransactionQueryData",
+        "library.package.export" to "LibraryPackageExportData",
         "library.package.inspect" to "LibraryPackageInspectData",
         "library.package.restore.apply" to "LibraryPackageRestoreApplyData",
         "library.package.restore.status" to "LibraryPackageRestoreStatusData",

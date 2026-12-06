@@ -9,6 +9,9 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Build
+import com.reader.core.protocol.M3MangaImageDecodeProfile
+import com.reader.core.protocol.M3MangaImageDecodeProfileAllocationClass
+import com.reader.core.protocol.M3MangaImageDecodeProfileFormat
 import com.reader.core.protocol.M3MangaResourceInspectData
 import com.reader.core.protocol.M3MangaResourceInspectDataAbsent
 import com.reader.core.protocol.M3MangaResourceInspectDataPresent
@@ -88,7 +91,24 @@ internal class MangaTileImage(
     }
 }
 
+internal const val MANGA_SCANLINE_MAX_SOURCE_PIXELS = 20_000_000L
+internal const val MANGA_FULL_FRAME_MAX_SOURCE_PIXELS = 8_388_608L
+internal const val MANGA_MAX_IMAGE_DIMENSION = 65_535
+
 internal object MangaImageDecoder {
+    fun sourcePixelLimit(profile: M3MangaImageDecodeProfile): Long {
+        val effectiveClass = if (profile.format == M3MangaImageDecodeProfileFormat.WEBP) {
+            M3MangaImageDecodeProfileAllocationClass.FULL_FRAME
+        } else {
+            profile.allocationClass
+        }
+        return if (effectiveClass == M3MangaImageDecodeProfileAllocationClass.SCANLINE) {
+            MANGA_SCANLINE_MAX_SOURCE_PIXELS
+        } else {
+            MANGA_FULL_FRAME_MAX_SOURCE_PIXELS
+        }
+    }
+
     suspend fun decode(file: File, inspection: M3MangaResourceInspectData, preferredWidth: Int): MangaTileImage {
         require(preferredWidth in 1..4096)
         val (profile, orientation) = when (inspection) {
@@ -97,10 +117,14 @@ internal object MangaImageDecoder {
         }
         check(orientation in 1..8)
         val (width, height) = dimensions(file)
+        check(width in 1..MANGA_MAX_IMAGE_DIMENSION && height in 1..MANGA_MAX_IMAGE_DIMENSION)
         check(profile.encodedWidth == null || profile.encodedWidth == width.toLong())
         check(profile.encodedHeight == null || profile.encodedHeight == height.toLong())
         val sourcePixels = width.toLong() * height
-        if (sourcePixels >= MangaPixelBudget.LIMIT) throw MangaPixelBudgetExceeded()
+        val frameLimit = sourcePixelLimit(profile)
+        if (sourcePixels > frameLimit || sourcePixels >= MangaPixelBudget.LIMIT) {
+            throw MangaPixelBudgetExceeded()
+        }
         val displayWidth = if (orientation in 5..8) height else width
         var sample = 1
         while (displayWidth / (sample * 2) >= preferredWidth) sample *= 2

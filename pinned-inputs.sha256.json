@@ -2,17 +2,18 @@
   "harmonyPairedCore": "7b9410da636e0589683396ffa0f9cb926132f7e5",
   "inputs": {
     "crates/reader-storage/tests/fixtures/library47-schema.sql": "c7b3bca4ecbe4ef44ab653b0620f45152022ee61fec4a7a758c2bc46e848c097",
-    "design/source-switch/source-switch.visual.json": "15fcb934931e2715e7aa71f978ad4aed3787af578504b4d71b20da9323f8e3d7",
-    "protocol/reader-command.schema.json": "d11342ef524bf1c05ebe7132dad5b8687377dbe9eaa033ec85b4319fba46a7e7",
-    "protocol/reader-event.schema.json": "28e5f6e816449c85fba071e1446b066a8b4a1e78a8eead19250e3758501cd1ab",
+    "design/source-switch/source-switch.visual.json": "559b2691d9aa808c4423f2eedc3d21514f12703f799575106d7b92a18405c4a7",
+    "protocol/reader-command.schema.json": "a082155f5d35b3a41fea959caf831b042d6977628a6fc09e37d8136878501978",
+    "protocol/reader-event.schema.json": "26a4bc05746fad1493d29b758ac2d5ec8846c22bcf6de8bf4ccd6340a1cea0a1",
     "protocol/reader-runtime-config.schema.json": "7f80c3a548f71ab2b5d4415af83579f03c725cb0bec0fc72a1e7dc6e91368afa",
     "reader_ebook_runtime/fixtures/generate-m1-window.py": "dad21aeb7fab6e4c83caaecbb3513a696084646319710b978a16fbe4eb631d78",
-    "reader_ebook_runtime/manifest.json": "eafbc266c8f60fdab3e3bd78ca0b72a03f166d2960ca7277e2dc749c1c5120cc",
+    "reader_ebook_runtime/manifest.json": "f5a9b8866070e7a9537e3c99e9a6efbde226db01d0752375559713bfd7b61b5a",
     "scripts/core-dependency.json": "3e143732de56fdf2ee7dc7f6fa356fb6519f28b013503ac2c483337b61c9a1c7",
-    "scripts/generate-m1-ui.mjs": "036ed5d7e75f57db709e86b4bd67356a74d8aa37e40d6d786f357c4a645cba86",
+    "scripts/generate-m1-ui.mjs": "cc1ba18695501f7ccef56ba3ba1561d26b40853699e824d1bff07cd56bd18c99",
     "scripts/generate-theme-tokens.mjs": "d1d45e180ea1392d9e2b9420d81abe5711ed91f69e8a8e79fbd81ec183a01ed5",
-    "theme/design-metrics.json": "f6593b77aecc04dcca9bb7e28e4bd02ddca61ee963d2619a210fcd01f98cdc3b",
-    "theme/icon-registry.json": "09bfc5ea8e27a07a636da6b689eb933f83e48e9e480b1f3812e4cbd9cffd0d53",
+    "scripts/sync-ui-assets.mjs": "b9a8e12b66165acb5b00efec23657be04a557746c5f314b68906d971992abe1b",
+    "theme/design-metrics.json": "c3d3832f3d7ce01dc365aaa796d85f11cfcdd8965a2477df11f75cfe606c5720",
+    "theme/icon-registry.json": "24f1765c290b57db930f293116c983eed1aeac6e18cf5a401f11145bc546585a",
     "theme/icons/manga_image_unavailable.svg": "f80ae0083470362ea15ebb61875fc8492c12c98172f98139f06c355c33c2018c",
     "theme/icons/manga_ink.svg": "b1c64c879355fd212da0bdf2857d519b317bd4eb9f18d842b112f37a8e8ba82b",
     "theme/icons/manga_locate.svg": "72d5743a52b86f7024ae11ca3c27c843d809bbf286f38d88c08a32343c6949c9",
@@ -39,30 +40,9 @@
     "theme/icons/tts_stop.svg": "8f40a30ec8e2f54c12101137397fb40beadc1cae1bdf05f1a6d100fbddf5803d",
     "theme/icons/tts_system_engine.svg": "2d118efa833f8109307d0aa2f27eb803ea14c4babffcffb0de6aab369a8546b0",
     "theme/icons/tts_timer.svg": "8f1f5d0fb6fbca54f9fdd358e8b7b26716307f235a35b2878b1c5280c1594340",
-    "theme/registry.json": "466660576f5b656a89ab26b99ed91ae54146b4fce195e920c57cc6ae27c6cc05"
+    "theme/registry.json": "c54859bece331be98c734f9d3095c66b6d453d8a69a2c8c530db40a86331a333"
   },
-  "manifestDrift": [
-    {
-      "actual": "466660576f5b656a89ab26b99ed91ae54146b4fce195e920c57cc6ae27c6cc05",
-      "declared": "a20a15a20d892c1e43e29fc340615b4d7c8fced53f91a387ea8c34d64eb7ada4",
-      "path": "theme/registry.json"
-    },
-    {
-      "actual": "15fcb934931e2715e7aa71f978ad4aed3787af578504b4d71b20da9323f8e3d7",
-      "declared": "205de7f89121243e6ef4490f4863c6f4874e928a7eb5a66f52b41f0275c8d977",
-      "path": "design/source-switch/source-switch.visual.json"
-    },
-    {
-      "actual": "3e615ce58a7e5632b5308017c0ebeab40420865ebb918ebcbaaa946f534a2551",
-      "declared": "e503873351a5fe1b88b10a76da833a78a564e0f853c8727444982a72b1f60de0",
-      "path": "theme/generated/android/ReaderThemeTokens.kt"
-    },
-    {
-      "actual": "3026ced26b53456e626d70600c933e28c0678277872f6ec694a8fb3214603448",
-      "declared": "ca03d976cff0f7305f967b072ae6791087b86b8f96f47fcfb42fd728e371798d",
-      "path": "theme/generated/ios/ReaderThemeTokens.swift"
-    }
-  ],
+  "manifestDrift": [],
   "outputs": {
     "app/src/androidTest/assets/fixtures/m1-window.epub": {
       "sha256": "35efc3246026578c8f56ea227964bb05a5d7cd8d49ee0f7794221f9ab3a4481e",
@@ -221,43 +201,43 @@
       "source": "core:bindings/android/src/main/kotlin/com/reader/core/ReaderStorageProbe.kt"
     },
     "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolCommandParams.kt": {
-      "sha256": "edcf1051104c70d26b576d0b6ea390051d02900ee9f5dd751957ed97b6c40fe9",
+      "sha256": "b13b26d9ef7bcfb5999b51ae5df86ffd7b042d285ad40e9f8e6cf5ace3c72b0f",
       "source": "core:bindings/android/generated/ReaderProtocolCommandParams.kt"
     },
     "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolM1.kt": {
-      "sha256": "88f4929d8975f1991f992de971e484cd4b69e5251bb27d218fc2c4339edb07d9",
+      "sha256": "91f993cd8b05a0f84df55992f823bace119d63997222adadca9c9ede444a2dd1",
       "source": "core:bindings/android/generated/ReaderProtocolM1.kt"
     },
     "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolM2.kt": {
-      "sha256": "7780c79e66fb0df4e228a18fee0185afcd282e4aa3f1a7e8b48ea259e6402085",
+      "sha256": "82825524b5e9b2c9c12e42d9a6c66d458f1661c8ac46e3c1feb8052688c994ea",
       "source": "core:bindings/android/generated/ReaderProtocolM2.kt"
     },
     "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolM2Models.kt": {
-      "sha256": "7b0d533da73e420c2d5cd3a65099f90efb0274d00a00a441a157067fa983929e",
+      "sha256": "f01bd9e1f206e75e6c84d9ceb143f9efc9ef8d91339d11ec716377ea18a69db0",
       "source": "core:bindings/android/generated/ReaderProtocolM2Models.kt"
     },
     "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolM3.kt": {
-      "sha256": "67a13c724e3ee90d3f8c1744c0a56b9600d6b0c4b03dcdadb43bcda5c39d7dbc",
+      "sha256": "edfc405804f1ff8d896bc04cd73f46dae9b2e599f754e6892d72b023138ec216",
       "source": "core:bindings/android/generated/ReaderProtocolM3.kt"
     },
     "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolM4.kt": {
-      "sha256": "8c2c755c14550b3dff93b4e5d7bede8d7cab349c9f0e362bd2b596389023ee19",
+      "sha256": "bc9449a824e123db9c7c2befe460fd1f9e839783d37027d8fdb15518ffa3550d",
       "source": "core:bindings/android/generated/ReaderProtocolM4.kt"
     },
     "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolModels.kt": {
-      "sha256": "d304389a3bf1ceb0df83e9fbf41bd70128d556ae3455d6dc18ce820247c4f6eb",
+      "sha256": "edcf1c972467150f93e5f0ba87a12403057acc210337539a9da4960e263c8b4c",
       "source": "core:bindings/android/generated/ReaderProtocolModels.kt"
     },
     "app/src/main/kotlin/io/reader/rebuild/design/generated/ReaderDesignMetrics.kt": {
-      "sha256": "80bdffe4c56e98105989192fb7b4aaba199f60c47bf814b191dc1242cc14181b",
+      "sha256": "2ede65255d661333f5acafefe319c74efc8c32d936f2969e7e8db86018d7dd80",
       "source": "ui:theme/generated/android/ReaderDesignMetrics.kt"
     },
     "app/src/main/kotlin/io/reader/rebuild/design/generated/ReaderIconRegistry.kt": {
-      "sha256": "f9f8c1d7b1b88720ceb0f44a23c8ba42fefefef3fb5822647e1623372c2bf849",
+      "sha256": "dd916cbe5c3743dc11bedd297a71565c1bb383ec2c20d0a2fd0543ae1cc47e4f",
       "source": "ui:theme/generated/android/ReaderIconRegistry.kt"
     },
     "app/src/main/kotlin/io/reader/rebuild/design/generated/ReaderThemeTokens.kt": {
-      "sha256": "3e615ce58a7e5632b5308017c0ebeab40420865ebb918ebcbaaa946f534a2551",
+      "sha256": "2f98db01d41f7b81f793aa61cbafd2a1d4a883e0d472e7b89415b17afdc7e3eb",
       "source": "ui:theme/generated/android/ReaderThemeTokens.kt"
     },
     "app/src/test/resources/m1/hold_storage_write.py": {
@@ -286,9 +266,9 @@
     }
   },
   "pins": {
-    "core": "1090e866b3f8ef67e9fe20ba152f3d89469da4b2",
+    "core": "da00b16aa7127c7080e87f008fb3071829b61940",
     "harmony": "756a705881bb05725ff157491c3741c5d00417ec",
-    "ui": "00797043d3f992946fe196b23e62ef1e1fc5bb3c"
+    "ui": "ffd00159d3999cec3925a650d9169a479a350ea8"
   },
-  "uiRuntimeHarmonyCommit": "0f3b468dcf95c3869b7f28f47cf5019a7c26b8ef"
+  "uiRuntimeHarmonyCommit": null
 }

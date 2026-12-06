@@ -23,6 +23,7 @@ internal class ReaderM4Coordinator(
     private val shareService: ReaderShareService = ReaderShareService(appCacheDirectory, originalsDirectory),
     private val backupShareService: ReaderShareService = ReaderShareService(appCacheDirectory, appCacheDirectory),
     transport: ReaderM4Transport = CoreReaderM4Transport(core),
+    liveDbObserver: ReaderM4LiveDbObserver = AndroidReaderM4LiveDbObserver,
 ) {
     private val inspector = ReaderM4PackageInspector(transport)
     val backup = ReaderM4BackupService(
@@ -37,6 +38,7 @@ internal class ReaderM4Coordinator(
         journalDirectory = journalDirectory,
         originalsDirectory = originalsDirectory,
         transport = transport,
+        liveDbObserver = liveDbObserver,
     )
 
     suspend fun export(password: String): ReaderM4ExportReceipt = important { backup.export(password) }
@@ -70,6 +72,13 @@ internal class ReaderM4Coordinator(
         important { recoverCommittedResources(restore.resume(password), password) }
 
     fun currentJournal(): ReaderM4RestoreJournal? = restore.currentJournal()
+
+    fun observeLiveDatabase(): ReaderM4LiveDatabaseProof = restore.observeLiveDatabase()
+
+    suspend fun rollbackExplicit(
+        expectedLiveDb: ReaderM4LiveDatabaseProof,
+        password: String,
+    ): ReaderM4RestoreReceipt = important { restore.rollbackExplicit(expectedLiveDb, password) }
 
     suspend fun reconcileResources(expectedTotal: Int): ReaderM4RestoreJournal? =
         important { restore.reconcileResourceRecoveryTotal(expectedTotal) }

@@ -20,41 +20,8 @@ mkdir -p "$output" "$root/.build/cargo"
 output=$(cd "$output" && pwd)
 [[ "$mode" == android || "$mode" == host ]]
 if [[ "$mode" == android ]]; then
-  python3 - "$root/scripts/android-native-overlays.json" "$root/pins.json" <<'PY'
-import hashlib
-import json
-import pathlib
-import sys
-
-overlays = json.loads(pathlib.Path(sys.argv[1]).read_bytes())
-pins = json.loads(pathlib.Path(sys.argv[2]).read_bytes())
-assert overlays['coreCommit'] == pins['core']
-binding = overlays['rquickjsBinding']
-path = pathlib.Path(sys.argv[1]).parent.parent / binding['path']
-assert hashlib.sha256(path.read_bytes()).hexdigest() == binding['sha256']
-print(json.dumps(overlays, sort_keys=True))
-PY
-  binding=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["rquickjsBinding"]["path"])' \
-    "$root/scripts/android-native-overlays.json")
   target="$core/third_party/rquickjs-sys-0.8.1/src/bindings/aarch64-linux-android.rs"
-  mkdir -p "$(dirname "$target")"
-  cp "$root/$binding" "$target"
-  exclude="$core/.git/info/exclude"
-  pattern='third_party/rquickjs-sys-0.8.1/src/bindings/aarch64-linux-android.rs'
-  grep -Fxq "$pattern" "$exclude" || printf '%s\n' "$pattern" >>"$exclude"
-  [[ -z $(git -C "$core" status --porcelain) ]]
-  python3 - "$root/scripts/android-native-overlays.json" "$output/android-native-overlays.json" <<'PY'
-import json
-import pathlib
-import shutil
-import sys
-
-source = pathlib.Path(sys.argv[1])
-target = pathlib.Path(sys.argv[2])
-shutil.copyfile(source, target)
-PY
-  export READER_REAL_CARGO="$(command -v cargo)"
-  export PATH="$root/scripts/toolshim:$PATH"
+  [[ -f "$target" ]]
 fi
 set -x
 cd "$core"

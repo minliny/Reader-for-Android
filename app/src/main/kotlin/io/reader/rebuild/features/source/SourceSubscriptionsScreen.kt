@@ -70,7 +70,7 @@ internal fun SourceSubscriptionsScreen(
     LaunchedEffect(route, revision, unresolved) {
         if (route != SubscriptionRoute.List) return@LaunchedEffect
         try {
-            records = coordinator.subscriptions().subs.filter { it.type == 3L }
+            records = coordinator.subscriptions().subs.filter { it.isBookSourceSubscription() }
                 .sortedWith(compareBy({ it.customOrder }, { it.name }))
         } catch (failure: CancellationException) {
             throw failure

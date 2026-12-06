@@ -1,6 +1,6 @@
 // GENERATED FILE — DO NOT EDIT.
 // Generator: scripts/generate-m1-ui.mjs
-// Input: theme/design-metrics.json  f6593b77aecc04dcca9bb7e28e4bd02ddca61ee963d2619a210fcd01f98cdc3b
+// Input: theme/design-metrics.json  c3d3832f3d7ce01dc365aaa796d85f11cfcdd8965a2477df11f75cfe606c5720
 package com.reader.core.theme
 
 public enum class ReaderTypographyFamily { UI, LITERARY }
@@ -55,13 +55,13 @@ public object ReaderDesignMetrics {
     public const val sourceRowIconSize: Int = 34
     public const val sourceStatusChipGap: Int = 5
     public const val sourceRowLoginStatusWidth: Int = 58
-    public const val sourceRowLoginStatusHeight: Int = 26
+    public const val sourceRowLoginStatusHeight: Int = 28
     public const val sourceFormFieldHeight: Int = 40
     public const val sourceImportStepDiameter: Int = 20
     public const val sourceImportPasteHeight: Int = 168
-    public const val sourceCheckActionSize: Int = 28
+    public const val sourceCheckActionSize: Int = 32
     public const val sourceCheckStageBadgeWidth: Int = 29
-    public const val sourceCheckStageBadgeHeight: Int = 24
+    public const val sourceCheckStageBadgeHeight: Int = 26
     public const val sourceCheckStatusDotSize: Int = 8
     public const val sourceTransferBadgeRadius: Int = 5
     public const val sourceTransferBadgeInlinePadding: Int = 6
@@ -73,7 +73,7 @@ public object ReaderDesignMetrics {
     public const val downloadCoverWidth: Int = 54
     public const val downloadCoverHeight: Int = 80
     public const val downloadCoverRadius: Int = 5
-    public const val downloadStatusHeight: Int = 28
+    public const val downloadStatusHeight: Int = 30
     public const val downloadChapterRowHeight: Int = 53
     public const val mangaToolbarMinHeight: Int = 52
     public const val mangaToolbarTopInset: Int = 10
@@ -115,7 +115,7 @@ public object ReaderDesignMetrics {
     public const val ttsConfigChoiceVoiceBadgeWidth: Int = 34
     public const val ttsConfigFormInlinePadding: Int = 18
     public const val ttsConfigFormSectionGap: Int = 14
-    public const val sourceSwitchDrawerRadius: Int = 22
+    public const val sourceSwitchDrawerRadius: Int = 24
     public const val sourceSwitchDrawerMaxWidth: Int = 390
     public const val sourceSwitchRowHeight: Int = 50
     public const val sourceSwitchTimingColumnWidth: Int = 72
@@ -140,55 +140,55 @@ public object ReaderDesignMetrics {
     public val shelfChapter = ReaderTypographyMetric(12.0, 16.0, 400, ReaderTypographyFamily.UI)
     public val shelfProgress = ReaderTypographyMetric(11.0, 14.0, 400, ReaderTypographyFamily.UI)
     public val readerBody = ReaderTypographyMetric(18.0, 35.28, 400, ReaderTypographyFamily.LITERARY)
-    public val readerControlBookTitle = ReaderTypographyMetric(16.0, 19.2, 700, ReaderTypographyFamily.UI)
-    public val readerControlChapterTitle = ReaderTypographyMetric(13.0, 16.25, 700, ReaderTypographyFamily.UI)
-    public val readerControlChapterSource = ReaderTypographyMetric(12.0, 14.4, 400, ReaderTypographyFamily.UI)
+    public val readerControlBookTitle = ReaderTypographyMetric(16.0, 22.0, 700, ReaderTypographyFamily.UI)
+    public val readerControlChapterTitle = ReaderTypographyMetric(14.0, 20.0, 700, ReaderTypographyFamily.UI)
+    public val readerControlChapterSource = ReaderTypographyMetric(12.0, 18.0, 400, ReaderTypographyFamily.UI)
     public val searchFieldText = ReaderTypographyMetric(14.0, 21.0, 400, ReaderTypographyFamily.UI)
     public val sourceFilterFieldText = ReaderTypographyMetric(13.0, 18.0, 400, ReaderTypographyFamily.UI)
     public val onlineBookResultTitle = ReaderTypographyMetric(16.0, 24.0, 700, ReaderTypographyFamily.UI)
-    public val searchResultAuthor = ReaderTypographyMetric(10.5, 16.3, 400, ReaderTypographyFamily.UI)
-    public val searchResultChapter = ReaderTypographyMetric(10.0, 16.0, 400, ReaderTypographyFamily.UI)
-    public val searchResultIntro = ReaderTypographyMetric(11.0, 18.7, 400, ReaderTypographyFamily.UI)
-    public val searchResultTag = ReaderTypographyMetric(9.5, 15.2, 400, ReaderTypographyFamily.UI)
+    public val searchResultAuthor = ReaderTypographyMetric(12.0, 18.0, 400, ReaderTypographyFamily.UI)
+    public val searchResultChapter = ReaderTypographyMetric(12.0, 18.0, 400, ReaderTypographyFamily.UI)
+    public val searchResultIntro = ReaderTypographyMetric(13.0, 19.0, 400, ReaderTypographyFamily.UI)
+    public val searchResultTag = ReaderTypographyMetric(11.0, 15.0, 400, ReaderTypographyFamily.UI)
     public val onlineDetailTitle = ReaderTypographyMetric(20.0, 26.0, 700, ReaderTypographyFamily.UI)
     public val onlineDetailWideTitle = ReaderTypographyMetric(18.0, 23.0, 700, ReaderTypographyFamily.UI)
     public val onlineReadingMetadata = ReaderTypographyMetric(13.0, 20.0, 400, ReaderTypographyFamily.UI)
     public val compactMetadata = ReaderTypographyMetric(11.0, 18.0, 400, ReaderTypographyFamily.UI)
     public val onlineDetailSummary = ReaderTypographyMetric(13.0, 24.0, 400, ReaderTypographyFamily.UI)
-    public val onlineDetailAction = ReaderTypographyMetric(13.0, 14.3, 700, ReaderTypographyFamily.UI)
+    public val onlineDetailAction = ReaderTypographyMetric(13.0, 18.0, 700, ReaderTypographyFamily.UI)
     public val sourceRowTitle = ReaderTypographyMetric(14.0, 22.0, 500, ReaderTypographyFamily.UI)
-    public val sourceStatusText = ReaderTypographyMetric(11.0, 16.0, 400, ReaderTypographyFamily.UI)
-    public val sourceTransferBadgeText = ReaderTypographyMetric(10.0, 16.0, 500, ReaderTypographyFamily.UI)
+    public val sourceStatusText = ReaderTypographyMetric(12.0, 18.0, 400, ReaderTypographyFamily.UI)
+    public val sourceTransferBadgeText = ReaderTypographyMetric(11.0, 15.0, 500, ReaderTypographyFamily.UI)
     public val sourceSwitchHeading = ReaderTypographyMetric(24.0, 32.4, 700, ReaderTypographyFamily.UI)
     public val sourceSwitchBookTitle = ReaderTypographyMetric(18.0, 25.2, 700, ReaderTypographyFamily.UI)
     public val sourceSwitchCandidateName = ReaderTypographyMetric(14.0, 20.0, 500, ReaderTypographyFamily.UI)
     public val sourceLoginTitle = ReaderTypographyMetric(14.5, 21.75, 700, ReaderTypographyFamily.UI)
-    public val sourceLoginAddress = ReaderTypographyMetric(10.5, 15.75, 400, ReaderTypographyFamily.UI)
+    public val sourceLoginAddress = ReaderTypographyMetric(12.0, 18.0, 400, ReaderTypographyFamily.UI)
     public val sourceLoginControlLabel = ReaderTypographyMetric(12.0, 18.0, 500, ReaderTypographyFamily.UI)
     public val downloadControl = ReaderTypographyMetric(12.0, 21.0, 400, ReaderTypographyFamily.UI)
-    public val downloadMetadata = ReaderTypographyMetric(11.0, 21.0, 400, ReaderTypographyFamily.UI)
+    public val downloadMetadata = ReaderTypographyMetric(12.0, 18.0, 400, ReaderTypographyFamily.UI)
     public val downloadSectionLabel = ReaderTypographyMetric(13.0, 21.0, 400, ReaderTypographyFamily.UI)
     public val downloadSheetTitle = ReaderTypographyMetric(18.0, 26.0, 700, ReaderTypographyFamily.UI)
     public val downloadChapterTitle = ReaderTypographyMetric(12.0, 21.0, 500, ReaderTypographyFamily.UI)
     public val mangaToolbarTitle = ReaderTypographyMetric(17.0, 25.5, 700, ReaderTypographyFamily.UI)
-    public val mangaToolbarChapter = ReaderTypographyMetric(11.0, 16.5, 400, ReaderTypographyFamily.UI)
-    public val mangaPageIndicator = ReaderTypographyMetric(10.0, 15.0, 400, ReaderTypographyFamily.UI)
+    public val mangaToolbarChapter = ReaderTypographyMetric(12.0, 18.0, 400, ReaderTypographyFamily.UI)
+    public val mangaPageIndicator = ReaderTypographyMetric(11.0, 15.0, 400, ReaderTypographyFamily.UI)
     public val mangaControlSection = ReaderTypographyMetric(13.0, 21.0, 700, ReaderTypographyFamily.UI)
     public val mangaChapterEndLabel = ReaderTypographyMetric(13.0, 20.0, 500, ReaderTypographyFamily.UI)
-    public val ttsCapsuleLabel = ReaderTypographyMetric(10.0, 12.5, 700, ReaderTypographyFamily.UI)
+    public val ttsCapsuleLabel = ReaderTypographyMetric(11.0, 15.0, 700, ReaderTypographyFamily.UI)
     public val ttsPlaybackQuickLabel = ReaderTypographyMetric(13.0, 16.0, 700, ReaderTypographyFamily.UI)
-    public val ttsPlaybackVoice = ReaderTypographyMetric(11.0, 16.0, 500, ReaderTypographyFamily.UI)
-    public val ttsPlaybackStopLabel = ReaderTypographyMetric(11.0, 11.0, 500, ReaderTypographyFamily.UI)
-    public val ttsPlaybackStatus = ReaderTypographyMetric(10.0, 12.0, 400, ReaderTypographyFamily.UI)
-    public val ttsPlaybackPreset = ReaderTypographyMetric(12.0, 12.0, 500, ReaderTypographyFamily.UI)
+    public val ttsPlaybackVoice = ReaderTypographyMetric(12.0, 18.0, 500, ReaderTypographyFamily.UI)
+    public val ttsPlaybackStopLabel = ReaderTypographyMetric(12.0, 16.0, 500, ReaderTypographyFamily.UI)
+    public val ttsPlaybackStatus = ReaderTypographyMetric(11.0, 15.0, 400, ReaderTypographyFamily.UI)
+    public val ttsPlaybackPreset = ReaderTypographyMetric(12.0, 16.0, 500, ReaderTypographyFamily.UI)
     public val ttsConfigPickerTitle = ReaderTypographyMetric(12.0, 18.0, 700, ReaderTypographyFamily.UI)
     public val ttsConfigManagerTitle = ReaderTypographyMetric(15.0, 22.5, 700, ReaderTypographyFamily.UI)
     public val ttsConfigChoiceLabel = ReaderTypographyMetric(12.0, 17.0, 500, ReaderTypographyFamily.UI)
     public val ttsConfigChoiceSelectedLabel = ReaderTypographyMetric(12.0, 17.0, 700, ReaderTypographyFamily.UI)
     public val ttsConfigVoiceLabel = ReaderTypographyMetric(13.0, 17.0, 500, ReaderTypographyFamily.UI)
     public val ttsConfigVoiceSelectedLabel = ReaderTypographyMetric(13.0, 17.0, 700, ReaderTypographyFamily.UI)
-    public val ttsConfigVoiceMetadata = ReaderTypographyMetric(10.0, 14.0, 400, ReaderTypographyFamily.UI)
-    public val ttsConfigFieldLabel = ReaderTypographyMetric(11.0, 16.5, 500, ReaderTypographyFamily.UI)
+    public val ttsConfigVoiceMetadata = ReaderTypographyMetric(11.0, 15.0, 400, ReaderTypographyFamily.UI)
+    public val ttsConfigFieldLabel = ReaderTypographyMetric(12.0, 18.0, 500, ReaderTypographyFamily.UI)
     public val ttsConfigFieldInput = ReaderTypographyMetric(13.0, 19.5, 400, ReaderTypographyFamily.UI)
     public val ttsConfigSaveLabel = ReaderTypographyMetric(13.0, 19.5, 700, ReaderTypographyFamily.UI)
 }

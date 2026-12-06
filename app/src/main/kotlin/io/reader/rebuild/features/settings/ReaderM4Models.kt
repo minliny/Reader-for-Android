@@ -187,6 +187,7 @@ internal data class ReaderM4RestoreJournal(
     val resourceRecoveryMetadataOnly: Int = 0,
     val resourceRecoverySuperseded: Int = 0,
     val rollbackResourceEvidence: ReaderM4RollbackResourceEvidence? = null,
+    val rollbackLiveDb: ReaderM4LiveDatabaseProof? = null,
     val failureCode: String? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
@@ -210,6 +211,7 @@ internal data class ReaderM4RestoreJournal(
         .put("resourceRecoveryMetadataOnly", resourceRecoveryMetadataOnly)
         .put("resourceRecoverySuperseded", resourceRecoverySuperseded)
         .apply { rollbackResourceEvidence?.let { put("rollbackResourceEvidence", it.toJson()) } }
+        .apply { rollbackLiveDb?.let { put("rollbackLiveDb", it.toJson()) } }
         .apply {
             sourceOperationId?.let { put("sourceOperationId", it) }
             sourcePackageSha256?.let { put("sourcePackageSha256", it) }
@@ -229,7 +231,7 @@ internal data class ReaderM4RestoreJournal(
                 "sourceOperationId", "sourcePackageSha256", "resourceRecoveryState",
                 "resourceRecoveryTotal", "resourceRecoveryFinalized",
                 "resourceRecoveryMetadataOnly", "resourceRecoverySuperseded",
-                "rollbackResourceEvidence", "failureCode",
+                "rollbackResourceEvidence", "rollbackLiveDb", "failureCode",
             ))
             ReaderM4Json.requireInt(value, "schemaVersion").also {
                 if (it != 1) throw ReaderM4ValidationException("RESTORE_JOURNAL_SCHEMA")
@@ -313,6 +315,8 @@ internal data class ReaderM4RestoreJournal(
             val resourceRecoverySuperseded = recoveryCount("resourceRecoverySuperseded")
             val rollbackResourceEvidence = ReaderM4Json.optionalObject(value, "rollbackResourceEvidence")
                 ?.let(ReaderM4RollbackResourceEvidence::parse)
+            val rollbackLiveDb = ReaderM4Json.optionalObject(value, "rollbackLiveDb")
+                ?.let(ReaderM4LiveDatabaseProof::parse)
             if (rollbackResourceEvidence != null &&
                 (phase != ReaderM4RestorePhase.ROLLED_BACK || rollbackKind != ReaderM4RollbackKind.PHYSICAL)) {
                 throw ReaderM4ValidationException("RESTORE_JOURNAL_ROLLBACK_EVIDENCE")
@@ -370,6 +374,7 @@ internal data class ReaderM4RestoreJournal(
                 resourceRecoveryMetadataOnly = resourceRecoveryMetadataOnly,
                 resourceRecoverySuperseded = resourceRecoverySuperseded,
                 rollbackResourceEvidence = rollbackResourceEvidence,
+                rollbackLiveDb = rollbackLiveDb,
                 failureCode = failureCode,
             )
         }

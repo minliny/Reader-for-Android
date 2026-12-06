@@ -16,13 +16,18 @@ import com.reader.core.protocol.M2CookieSetSmokeParams
 import com.reader.core.protocol.M2DownloadOperationReceiptPhase
 import com.reader.core.protocol.M2HostCookieRecord
 import com.reader.core.protocol.M2HostCookieSetRequest
+import com.reader.core.protocol.M2RuleSubData
+import com.reader.core.protocol.M2RuleSubPutParams
 import com.reader.core.protocol.M2RuleSubUpdateChangeKind
+import com.reader.core.protocol.M2RulesMutationApplyParams
+import com.reader.core.protocol.M2RulesMutationQueryParams
 import com.reader.core.protocol.M2RulesMutationReceiptRejected
 import com.reader.core.protocol.M2RulesMutationReceiptRuleSubDelete
 import com.reader.core.protocol.M2RulesMutationReceiptRuleSubPut
 import com.reader.core.protocol.M2RulesMutationReceiptRuleSubUpdateApplyV1
 import com.reader.core.protocol.M2RulesMutationReceiptSourceDelete
 import com.reader.core.protocol.M2RulesMutationReceiptSourceImport
+import com.reader.core.protocol.M2RulesMutationRuleSubPut
 import com.reader.core.protocol.M2SourceCheckRunParams
 import com.reader.core.protocol.M2SourceCheckRunParamsLevelsItem
 import com.reader.core.protocol.M2SourceCheckRunParamsMode
@@ -47,6 +52,7 @@ import io.reader.rebuild.features.reading.OnlineReadingCoordinator
 import io.reader.rebuild.features.reading.SourceSwitchCoordinator
 import io.reader.rebuild.features.search.SearchCoordinator
 import io.reader.rebuild.features.source.SourceManagementCoordinator
+import io.reader.rebuild.features.source.isBookSourceSubscription
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -97,8 +103,10 @@ class M2CoordinatorTest {
                 val created = sources.saveSubscription("规则回环", rulesUrl, null)
                 check(created is M2RulesMutationReceiptRuleSubPut)
                 val subscription = created.data.sub
+                check(subscription.type == 0L)
                 val edited = sources.saveSubscription("规则回环·修订", rulesUrl, subscription)
                 check(edited is M2RulesMutationReceiptRuleSubPut && edited.data.sub.id == subscription.id)
+                check(edited.data.sub.type == 0L)
                 check(runCatching { sources.fetchSubscriptionPreview(subscription) }.exceptionOrNull() is CoreRejected)
                 val initial = sources.fetchSubscriptionPreview(edited.data.sub)
                 val import = sources.confirmSubscription(initial, initial.changes.filter {
@@ -260,6 +268,44 @@ class M2CoordinatorTest {
                 coldProcess(home, source, "read").awaitOK()
                 check(fixture.count(coldPath) == before + 1)
             } finally { home.deleteRecursively() }
+        }
+    }
+
+    @Test fun legacyRuleSubscriptionType3IsReadableAndMigratesToZeroOnEdit() = runBlocking {
+        val home = m2Temp()
+        M2Loopback().use { fixture ->
+            val (library, network) = openM2(home)
+            val core = library.core
+            val sources = SourceManagementCoordinator(core, network)
+            try {
+                val rulesUrl = fixture.origin + "/rules"
+                val head = core.call(ReaderM2.rulesMutationQuery, M2RulesMutationQueryParams()).head
+                val seq = (head?.sequence ?: 0L) + 1L
+                val legacyReceipt = core.call(
+                    ReaderM2.rulesMutationApply,
+                    M2RulesMutationApplyParams(
+                        operationId = "${UUID.randomUUID()}/$seq",
+                        sequence = seq,
+                        mutation = M2RulesMutationRuleSubPut(
+                            params = M2RuleSubPutParams(9001L, "旧版规则", rulesUrl, 3L),
+                        ),
+                    ),
+                ) as M2RulesMutationReceiptRuleSubPut
+                val legacy = legacyReceipt.data.sub
+                check(legacy.type == 3L && legacy.isBookSourceSubscription())
+                check(legacy.copy(type = 0L).isBookSourceSubscription())
+                check(!legacy.copy(type = 1L).isBookSourceSubscription())
+                check(!legacy.copy(type = 2L).isBookSourceSubscription())
+
+                val preview = sources.fetchSubscriptionPreview(legacy)
+                check(preview.changes.isNotEmpty())
+                val migrated = sources.saveSubscription("规范规则", rulesUrl, legacy) as M2RulesMutationReceiptRuleSubPut
+                check(migrated.data.sub.type == 0L)
+            } finally {
+                sources.close()
+                closeM2(library, network)
+                home.deleteRecursively()
+            }
         }
     }
 

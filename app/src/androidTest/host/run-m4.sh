@@ -62,7 +62,7 @@ printf 'M4_HOST_CHECKPOINT path=%s run=%s\n' "$checkpoint" "$run" | tee -a "$evi
 printf 'M4_HOST_FORCE_STOP package=%s\n' "$target" | tee -a "$evidence/preflight.log"
 phase cold cold coldResumeAfterLostApplyAckInIndependentProcess
 
-grep -q "M4_NATIVE_TARGET .*package=$target abi64=true abi=1 core=1090e866b3f8ef67e9fe20ba152f3d89469da4b2 dirty=false .*physicalBackup=true physicalRestore=true" \
+grep -q "M4_NATIVE_TARGET .*package=$target abi64=true abi=1 core=da00b16aa7127c7080e87f008fb3071829b61940 dirty=false .*physicalBackup=true physicalRestore=true" \
     "$evidence/write-markers.log"
 grep -q 'M4_NATIVE_IDENTITY .*libraryChars=32 writerChars=64 writerLowerHex=true' \
     "$evidence/write-markers.log"
@@ -70,7 +70,7 @@ grep -q 'M4_NATIVE_EXPORT .*books=1 .*originals=1 .*sha=[0-9a-f]\{64\}' \
     "$evidence/write-markers.log"
 grep -q 'M4_NATIVE_REJECT .*wrongPassword=REJECTED corruptPackage=REJECTED shelfSame=true originalSame=true progressSame=true' \
     "$evidence/write-markers.log"
-grep -q 'M4_NATIVE_ROLLBACK .*physicalCreate=true physicalBackupId=[0-9a-f]\{32\} physicalBackupSha=[0-9a-f]\{64\} physicalReceipt=0600 backupDir=0700 pending=false backupCreate=1 backupRestore=1 storageExport=0 storageApply=0 restoreApply=1 restoreApplyDelegated=0 phase=rolledBack rollbackKind=physical recovery=notRequired shelfSame=true originalSame=true progressSame=true' \
+grep -q 'M4_NATIVE_ROLLBACK .*physicalCreate=true physicalBackupId=[0-9a-f]\{32\} physicalBackupSha=[0-9a-f]\{64\} physicalReceipt=0600 backupDir=0700 preparePhase=failed postWriteBlocked=true pending=false backupCreate=1 backupRestore=1 storageExport=0 storageApply=0 restoreApply=1 restoreApplyDelegated=0 phase=rolledBack rollbackKind=physical recovery=notRequired shelfSame=true originalSame=true progressSame=true' \
     "$evidence/write-markers.log"
 grep -q 'M4_NATIVE_RESTORE .*target=resources .*statusBeforeApply=true apply=committedCurrent quarantine=true resourceStatus=true parse=true persist=true finalize=true outcome=finalized recovery=complete' \
     "$evidence/write-markers.log"

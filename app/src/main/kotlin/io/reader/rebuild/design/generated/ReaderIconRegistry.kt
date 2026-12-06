@@ -1,6 +1,6 @@
 // GENERATED FILE — DO NOT EDIT.
 // Generator: scripts/generate-m1-ui.mjs
-// Input: theme/icon-registry.json  09bfc5ea8e27a07a636da6b689eb933f83e48e9e480b1f3812e4cbd9cffd0d53
+// Input: theme/icon-registry.json  24f1765c290b57db930f293116c983eed1aeac6e18cf5a401f11145bc546585a
 package com.reader.core.theme
 
 public data class ReaderIconMapping(
@@ -22,8 +22,8 @@ public object ReaderIconRegistry {
     public val previousChapter = ReaderIconMapping("AutoMirrored.Outlined.KeyboardArrowLeft", null, null)
     public val nextChapter = ReaderIconMapping("AutoMirrored.Outlined.KeyboardArrowRight", null, null)
     public val readingAppearance = ReaderIconMapping("Outlined.TextFields", null, null)
-    public val readerControlHeaderChevron = ReaderIconMapping(null, "reader_control_header_chevron.svg", "app.icon.reader_control_header_chevron.2F6373")
-    public val settingsNavigation = ReaderIconMapping(null, "settings_gen_navigation.svg", "app.icon.settings_gen_navigation.2D4A3E")
+    public val readerControlHeaderChevron = ReaderIconMapping(null, "reader_control_header_chevron.svg", "TOK_GREEN")
+    public val settingsNavigation = ReaderIconMapping(null, "settings_gen_navigation.svg", "TOK_GREEN")
     public val search = ReaderIconMapping("Outlined.Search", null, null)
     public val filter = ReaderIconMapping("Outlined.FilterList", null, null)
     public val history = ReaderIconMapping("Outlined.History", null, null)
@@ -54,7 +54,7 @@ public object ReaderIconRegistry {
     public val sourceExport = ReaderIconMapping(null, "source_v9_upload.svg", "app.sourceUi.primary")
     public val sourceLoginUnknown = ReaderIconMapping(null, "source_v9_question.svg", "app.sourceUi.muted")
     public val sourceLoginSecure = ReaderIconMapping(null, "source_login_lock.svg", "app.sourceUi.muted")
-    public val sourceSwitch = ReaderIconMapping(null, "source_switch.svg", "app.icon.rc_switch_horizontal.1F1B17")
+    public val sourceSwitch = ReaderIconMapping(null, "source_switch.svg", "TOK_INK")
     public val mangaImageUnavailable = ReaderIconMapping(null, "manga_image_unavailable.svg", "TOK_MUTED")
     public val mangaReadingVertical = ReaderIconMapping(null, "manga_reading_vertical.svg", "TOK_MUTED")
     public val mangaReadingVerticalSelected = ReaderIconMapping(null, "manga_reading_vertical.svg", "TOK_ON_PRIMARY")
@@ -65,16 +65,16 @@ public object ReaderIconRegistry {
     public val mangaInk = ReaderIconMapping(null, "manga_ink.svg", "TOK_MUTED")
     public val mangaInkSelected = ReaderIconMapping(null, "manga_ink.svg", "TOK_ON_PRIMARY")
     public val mangaLocate = ReaderIconMapping(null, "manga_locate.svg", "TOK_PRIMARY_TEXT")
-    public val ttsHeadphones = ReaderIconMapping(null, "tts_headphones.svg", "app.icon.reader_tts_headphones.2F6373")
-    public val ttsCapsulePlay = ReaderIconMapping(null, "tts_capsule_play.svg", "app.icon.reader_session_play.FFFAF4")
-    public val ttsCapsulePause = ReaderIconMapping(null, "tts_capsule_pause.svg", "app.icon.reader_session_pause.FFFAF4")
-    public val ttsPrevious = ReaderIconMapping(null, "tts_previous.svg", "app.icon.reader_tts_make_previous.332C25")
-    public val ttsNext = ReaderIconMapping(null, "tts_next.svg", "app.icon.reader_tts_make_next.332C25")
-    public val ttsPlay = ReaderIconMapping(null, "tts_play.svg", "app.icon.reader_tts_make_play.FFFAF4")
-    public val ttsPause = ReaderIconMapping(null, "tts_pause.svg", "app.icon.reader_tts_make_pause.FFFAF4")
-    public val ttsStop = ReaderIconMapping(null, "tts_stop.svg", "app.icon.reader_tts_make_stop.A8543A")
-    public val ttsTimer = ReaderIconMapping(null, "tts_timer.svg", "app.icon.reader_tts_clock.2F6373")
-    public val ttsRate = ReaderIconMapping(null, "tts_rate.svg", "app.icon.reader_tts_rate.2F6373")
-    public val ttsSystemEngine = ReaderIconMapping(null, "tts_system_engine.svg", "app.icon.reader_tts_system_engine.1F3528")
-    public val ttsOnlineEngine = ReaderIconMapping(null, "tts_online_engine.svg", "app.icon.reader_tts_online_engine.756F69")
+    public val ttsHeadphones = ReaderIconMapping(null, "tts_headphones.svg", "app.tts.playback")
+    public val ttsCapsulePlay = ReaderIconMapping(null, "tts_capsule_play.svg", "app.sessionCapsule.onPrimary")
+    public val ttsCapsulePause = ReaderIconMapping(null, "tts_capsule_pause.svg", "app.sessionCapsule.onPrimary")
+    public val ttsPrevious = ReaderIconMapping(null, "tts_previous.svg", "app.sessionCapsule.ink")
+    public val ttsNext = ReaderIconMapping(null, "tts_next.svg", "app.sessionCapsule.ink")
+    public val ttsPlay = ReaderIconMapping(null, "tts_play.svg", "app.tts.onPrimary")
+    public val ttsPause = ReaderIconMapping(null, "tts_pause.svg", "app.tts.onPrimary")
+    public val ttsStop = ReaderIconMapping(null, "tts_stop.svg", "app.tts.error")
+    public val ttsTimer = ReaderIconMapping(null, "tts_timer.svg", "app.tts.playback")
+    public val ttsRate = ReaderIconMapping(null, "tts_rate.svg", "app.tts.playback")
+    public val ttsSystemEngine = ReaderIconMapping(null, "tts_system_engine.svg", "app.tts.playback")
+    public val ttsOnlineEngine = ReaderIconMapping(null, "tts_online_engine.svg", "TOK_MUTED")
 }

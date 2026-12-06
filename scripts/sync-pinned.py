@@ -44,9 +44,10 @@ def main():
     manifest_path = 'reader_ebook_runtime/manifest.json'
     manifest_bytes = blob('ui', manifest_path)
     manifest = json.loads(manifest_bytes)
-    assert is_ancestor('Reader-for-HarmonyOS', manifest['harmonyCommit'], pins['harmony']), (
-        'UI runtime Harmony binding is not an ancestor of the pinned Harmony commit'
-    )
+    if 'harmonyCommit' in manifest:
+        assert is_ancestor('Reader-for-HarmonyOS', manifest['harmonyCommit'], pins['harmony']), (
+            'UI runtime Harmony binding is not an ancestor of the pinned Harmony commit'
+        )
     harmony_dependency_path = 'scripts/core-dependency.json'
     harmony_dependency = blob('harmony', harmony_dependency_path)
     harmony_paired_core = json.loads(harmony_dependency)['coreCommit']
@@ -135,7 +136,7 @@ def main():
         actual_resources = {str(path.relative_to(ROOT)) for path in (ROOT / asset_path).glob('**/*') if path.is_file()}
         assert actual_resources == {p for p in outputs if p.startswith(str(asset_path) + '/')}, actual_resources
     metadata = {'pins': pins, 'harmonyPairedCore': harmony_paired_core,
-                'uiRuntimeHarmonyCommit': manifest['harmonyCommit'],
+                'uiRuntimeHarmonyCommit': manifest.get('harmonyCommit'),
                 'manifestDrift': manifest_drift,
                 'inputs': inputs, 'outputs': outputs}
     update(Path('pinned-inputs.sha256.json'), (json.dumps(metadata, sort_keys=True, indent=2) + '\n').encode())

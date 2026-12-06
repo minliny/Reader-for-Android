@@ -10,8 +10,6 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const failures = []
 const notes = []
 
-const EXPECTED_READER_UI_COMMIT =
-  '00797043d3f992946fe196b23e62ef1e1fc5bb3c'
 const EXPECTED_GENERATED_PACKAGE = 'com.reader.core.theme'
 const GENERATED_NAMES = [
   'ReaderThemeTokens.kt',
@@ -233,18 +231,17 @@ function checkReaderUiProvenance() {
 
   const pinsFile = path.join(root, 'pins.json')
   const pins = JSON.parse(read(pinsFile))
-  if (pins.ui !== EXPECTED_READER_UI_COMMIT) {
-    fail(
-      `pins.json UI revision ${pins.ui} does not match ${EXPECTED_READER_UI_COMMIT}`,
-    )
+  if (typeof pins.ui !== 'string' || !/^[0-9a-f]{40}$/.test(pins.ui)) {
+    fail(`pins.json UI revision must be a 40-char SHA-1 commit (got ${pins.ui})`)
+    return
   }
 
   const commit = execFileSync('git', ['-C', readerUiDir, 'rev-parse', 'HEAD'], {
     encoding: 'utf8',
   }).trim()
-  if (commit !== EXPECTED_READER_UI_COMMIT) {
+  if (commit !== pins.ui) {
     fail(
-      `Reader-UI commit ${commit} does not match ${EXPECTED_READER_UI_COMMIT}`,
+      `Reader-UI commit ${commit} does not match pins.json UI revision ${pins.ui}`,
     )
     return
   }

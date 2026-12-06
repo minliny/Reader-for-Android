@@ -26,7 +26,10 @@ import com.reader.core.protocol.ReaderM1ErrorDetails
 import io.reader.rebuild.core.CoreRejected
 import io.reader.rebuild.features.settings.ReaderM4Files
 import io.reader.rebuild.features.settings.READER_M4_EXACT47_SOURCE_GROUPS_UNSUPPORTED
+import io.reader.rebuild.features.settings.READER_M4_LEGACY_ROLLBACK_BLOCKED
 import io.reader.rebuild.features.settings.ReaderM4Json
+import io.reader.rebuild.features.settings.ReaderM4LiveDatabaseProof
+import io.reader.rebuild.features.settings.ReaderM4LiveDbObserver
 import io.reader.rebuild.features.settings.ReaderM4NativeBridge
 import io.reader.rebuild.features.settings.ReaderM4PendingException
 import io.reader.rebuild.features.settings.ReaderM4ResourceParseData
@@ -107,7 +110,13 @@ class ReaderM4PortableFallbackTest {
             }
         }
         val bridge = bridge { exportCalls++ }
-        val receipt = service(journalDirectory, transport, bridge).prepare(packageBytes(), "password")
+        val service = service(journalDirectory, transport, bridge)
+        val failed = service.prepare(packageBytes(), "password")
+        assertEquals(ReaderM4RestorePhase.FAILED, failed.phase)
+        assertEquals(0, transport.storageApplyCalls)
+        assertEquals(1, applyCalls)
+
+        val receipt = service.rollbackExplicit(testLiveDbProof(), "password")
 
         assertEquals(ReaderM4RestorePhase.ROLLED_BACK, receipt.phase)
         assertEquals(ReaderM4ResourceRecoveryState.COMPLETE, receipt.resourceRecoveryState)
@@ -151,7 +160,10 @@ class ReaderM4PortableFallbackTest {
                 throw IOException("snapshot apply committed before ack loss")
             }
         }
-        val receipt = service(journalDirectory, transport, bridge()).prepare(packageBytes(), "password")
+        val service = service(journalDirectory, transport, bridge())
+        assertEquals(ReaderM4RestorePhase.FAILED, service.prepare(packageBytes(), "password").phase)
+        assertEquals(0, transport.storageApplyCalls)
+        val receipt = service.rollbackExplicit(testLiveDbProof(), "password")
 
         assertEquals(ReaderM4RestorePhase.ROLLED_BACK, receipt.phase)
         assertEquals(ReaderM4ResourceRecoveryState.COMPLETE, receipt.resourceRecoveryState)
@@ -200,8 +212,10 @@ class ReaderM4PortableFallbackTest {
                 )
             }
         }
+        val service = service(journalDirectory, transport, bridge())
+        assertEquals(ReaderM4RestorePhase.FAILED, service.prepare(packageBytes(), "password").phase)
         val failure = runCatching {
-            service(journalDirectory, transport, bridge()).prepare(packageBytes(), "password")
+            service.rollbackExplicit(testLiveDbProof(), "password")
         }.exceptionOrNull()
         val pending = failure as? ReaderM4PendingException ?: error("Expected pending restore, got $failure")
         val chain = generateSequence<Throwable>(pending) { it.cause }.toList()
@@ -221,6 +235,39 @@ class ReaderM4PortableFallbackTest {
             "INTERNAL",
             m4ResourceFailureCode((chain.first { it is CoreRejected } as CoreRejected)),
         )
+    }
+
+    @Test
+    fun legacyPackageRollbackMissingParentBlocksWithoutAutoRollback(): Unit = runBlocking {
+        val journalDirectory = temporary.newFolder("legacy-rollback-blocked")
+        val transport = FallbackTransport()
+        val service = service(journalDirectory, transport, bridge())
+        val backupSha = ReaderM4Files.sha256File(service.packageCache.store(packageBytes()))
+        val sourceOperationId = "quarantined-v1-${UUID.randomUUID()}"
+        ReaderM4RestoreJournalStore(journalDirectory).write(ReaderM4RestoreJournal(
+            operationId = sourceOperationId,
+            packageSha256 = "d".repeat(64),
+            rollbackBackupId = "",
+            rollbackBackupSha256 = backupSha,
+            rollbackMetadataSha256 = null,
+            phase = ReaderM4RestorePhase.PREPARED,
+            createdAtUnixMillis = 1,
+            rollbackRequested = true,
+            rollbackKind = ReaderM4RollbackKind.PORTABLE,
+        ))
+        transport.restoreStatusHandler = { missingStatus(it) }
+
+        val receipt = service.resume("password")
+
+        assertEquals(ReaderM4RestorePhase.FAILED, receipt.phase)
+        assertEquals(READER_M4_LEGACY_ROLLBACK_BLOCKED, receipt.failureCode)
+        assertEquals(0, transport.restoreApplyCalls)
+        assertEquals(0, transport.backupRestoreCalls)
+        assertEquals(0, transport.storageApplyCalls)
+        val journal = checkNotNull(ReaderM4RestoreJournalStore(journalDirectory).read())
+        assertEquals(ReaderM4RestorePhase.FAILED, journal.phase)
+        assertEquals(false, journal.rollbackRequested)
+        assertTrue(service.clearTerminalJournal())
     }
 
     @Test
@@ -254,9 +301,8 @@ class ReaderM4PortableFallbackTest {
                 },
             )
         }
-        transport.restoreApplyHandler = { params ->
-            assertTrue(params.operationId.startsWith("rollback-v1-"))
-            throw IOException("rollback apply committed before ack loss")
+        transport.restoreApplyHandler = {
+            error("committed legacy package rollback must not dispatch apply")
         }
 
         val receipt = service.resume("password")
@@ -265,7 +311,7 @@ class ReaderM4PortableFallbackTest {
         assertEquals(ReaderM4ResourceRecoveryState.COMPLETE, receipt.resourceRecoveryState)
         assertEquals("RESTORE_ROLLBACK_RESUMED", receipt.failureCode)
         assertEquals(2, statusCalls)
-        assertEquals(1, transport.restoreApplyCalls)
+        assertEquals(0, transport.restoreApplyCalls)
         assertEquals(0, transport.storageApplyCalls)
         assertEquals(0, transport.resourceStatusCalls)
         assertEquals(0, transport.resourcePersistCalls)
@@ -407,6 +453,14 @@ class ReaderM4PortableFallbackTest {
         originalsDirectory = temporary.newFolder("originals"),
         bridge = bridge,
         transport = transport,
+        liveDbObserver = ReaderM4LiveDbObserver { testLiveDbProof() },
+    )
+
+    private fun testLiveDbProof() = ReaderM4LiveDatabaseProof(
+        databaseIdentity = "1".repeat(64),
+        libraryId = "2".repeat(32),
+        writerInstanceId = "3".repeat(64),
+        writeGeneration = "1:${"4".repeat(64)}",
     )
 
     private fun bridge(onExport: () -> Unit = {}) = object : ReaderM4NativeBridge {
