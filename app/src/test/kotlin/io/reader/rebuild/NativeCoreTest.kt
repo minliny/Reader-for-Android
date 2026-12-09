@@ -30,7 +30,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-private const val CORE_PIN = "da00b16aa7127c7080e87f008fb3071829b61940"
+private val CORE_PIN: String = BuildConfig.PINNED_CORE_COMMIT
 private val hostFixtures get() = File(requireNotNull(System.getProperty("reader.hostFixtures")))
 private val epubFixture get() = File(requireNotNull(System.getProperty("reader.fixture")))
 private val txtFixture get() = File(hostFixtures, "local-reading.txt")

@@ -11,6 +11,9 @@ adb="${READER_ADB:-$HOME/Library/Android/sdk/platform-tools/adb}"
 target="${READER_TARGET_PACKAGE:-io.reader.minliny.rebuild.android.dev}"
 runner="$target.test/androidx.test.runner.AndroidJUnitRunner"
 class="io.reader.rebuild.NativeM4JniTest"
+worktree_root="$(cd "$(dirname "$0")/../../../.." && pwd)"
+expected_core="$("${READER_PYTHON:-python3}" -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["core"])' "$worktree_root/pins.json")"
+[[ "$expected_core" =~ ^[0-9a-f]{40}$ ]]
 
 page_size="$("$adb" -s "$serial" shell getconf PAGE_SIZE | tr -d '\r')"
 runtime_16k=false
@@ -62,7 +65,7 @@ printf 'M4_HOST_CHECKPOINT path=%s run=%s\n' "$checkpoint" "$run" | tee -a "$evi
 printf 'M4_HOST_FORCE_STOP package=%s\n' "$target" | tee -a "$evidence/preflight.log"
 phase cold cold coldResumeAfterLostApplyAckInIndependentProcess
 
-grep -q "M4_NATIVE_TARGET .*package=$target abi64=true abi=1 core=da00b16aa7127c7080e87f008fb3071829b61940 dirty=false .*physicalBackup=true physicalRestore=true" \
+grep -q "M4_NATIVE_TARGET .*package=$target abi64=true abi=1 core=$expected_core dirty=false .*physicalBackup=true physicalRestore=true" \
     "$evidence/write-markers.log"
 grep -q 'M4_NATIVE_IDENTITY .*libraryChars=32 writerChars=64 writerLowerHex=true' \
     "$evidence/write-markers.log"

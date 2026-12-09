@@ -347,14 +347,22 @@ class NativeM4JniTest {
         }
     }
 
-    private suspend fun importAndSave(runtime: LibraryRuntime, sourceRoot: File): ImportedBook =
-        importAndSave(runtime.core, sourceRoot)
+    private suspend fun importAndSave(
+        runtime: LibraryRuntime,
+        sourceRoot: File,
+        text: String = BOOK_TEXT,
+    ): ImportedBook =
+        importAndSave(runtime.core, sourceRoot, text)
 
-    private suspend fun importAndSave(core: CoreRuntimeActor, sourceRoot: File): ImportedBook {
+    private suspend fun importAndSave(
+        core: CoreRuntimeActor,
+        sourceRoot: File,
+        text: String = BOOK_TEXT,
+    ): ImportedBook {
         val files = FileAndAssetHost(File(sourceRoot, "Documents"))
         val fixture = File(sourceRoot, "fixtures/${UUID.randomUUID()}.txt").apply {
             check(parentFile?.mkdirs() == true || parentFile?.isDirectory == true)
-            writeText(BOOK_TEXT)
+            writeText(text)
         }
         val shelf = LocalImportCoordinator(core, files).import(
             AuthorizedDocument(fixture.name) { fixture.inputStream() },
@@ -457,7 +465,11 @@ class NativeM4JniTest {
         val runtime = LibraryRuntime.open(File(targetRoot, "library"), SystemSurfaceHost(), errors::add)
         try {
             verifyTarget(runtime)
+            val existing = importAndSave(runtime, targetRoot, "$BOOK_TEXT\n[source-group-target-seed]")
+            assertNotEquals(pkg.bookId, existing.bookId)
             val before = ShelfLibrary(runtime.core).list()
+            val beforeExisting = libraryState(runtime, existing.bookId, existing.originalFile)
+            val beforeOriginals = originals.listFiles()?.associate { it.name to ReaderM4Files.sha256File(it) } ?: emptyMap()
             val transport = RecordingTransport(CoreReaderM4Transport(runtime.core))
             val coordinator = coordinator(
                 runtime = runtime,
@@ -482,16 +494,27 @@ class NativeM4JniTest {
                 .getJSONObject("details")
             assertEquals("STORAGE_FAILURE", details.getString("category"))
             assertEquals(SOURCE_GROUPS_REASON, details.getString("storageReason"))
-            assertEquals(before, ShelfLibrary(runtime.core).list())
-            assertTrue(
-                runtime.core.call(ReaderM1.bookshelfGet, BookshelfGetParams("local", pkg.bookId)).book == null,
-            )
+            val after = ShelfLibrary(runtime.core).list()
+            val afterExisting = libraryState(runtime, existing.bookId, existing.originalFile)
+            val afterOriginals = originals.listFiles()?.associate { it.name to ReaderM4Files.sha256File(it) } ?: emptyMap()
+            val incomingBook = runtime.core.call(ReaderM1.bookshelfGet, BookshelfGetParams("local", pkg.bookId)).book
+            val shelfSame = after == before && afterExisting.shelf == beforeExisting.shelf
+            val originalSame = afterExisting.originalSha == beforeExisting.originalSha &&
+                afterExisting.originalFileSha == beforeExisting.originalFileSha &&
+                afterOriginals == beforeOriginals
+            val progressSame = afterExisting.chapter == beforeExisting.chapter &&
+                afterExisting.offset == beforeExisting.offset
+            val incomingVisible = incomingBook != null
+            assertTrue("Exact47 source-group rejection mutated shelf", shelfSame)
+            assertTrue("Exact47 source-group rejection mutated existing original", originalSame)
+            assertTrue("Exact47 source-group rejection mutated existing reading progress", progressSame)
+            assertFalse("Rejected source-group incoming book became visible", incomingVisible)
             assertTrue("Exact47 source-group rejection errors: $errors", errors.isEmpty())
             println(
                 "M4_NATIVE_SOURCE_GROUPS pid=${Process.myPid()} code=INTERNAL category=STORAGE_FAILURE" +
                     " reason=$SOURCE_GROUPS_REASON phase=${rejected.phase.wire} failure=${rejected.failureCode}" +
                     " backupCreate=${transport.backupCreateCalls} backupRestore=${transport.backupRestoreCalls}" +
-                    " shelfSame=true originalSame=true progressSame=true incomingVisible=false",
+                    " shelfSame=$shelfSame originalSame=$originalSame progressSame=$progressSame incomingVisible=$incomingVisible",
             )
         } finally {
             runtime.close()
@@ -744,7 +767,7 @@ class NativeM4JniTest {
 
     private companion object {
         const val PASSWORD = "m4-test-password"
-        const val CORE_COMMIT = "da00b16aa7127c7080e87f008fb3071829b61940"
+        val CORE_COMMIT: String = BuildConfig.PINNED_CORE_COMMIT
         const val PHASE_WRITE = "write"
         const val PHASE_COLD = "cold"
         const val CHECKPOINT = "m4-cold-checkpoint.properties"

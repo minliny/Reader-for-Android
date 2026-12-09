@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 
@@ -13,9 +14,20 @@ val nativeHostOutput = rootProject.layout.projectDirectory.dir(".build/native-m3
 val readerApplicationId = providers.gradleProperty("readerApplicationId")
     .getOrElse("io.reader.minliny.rebuild.android.dev")
 
+val pinsMap = JsonSlurper().parseText(
+    providers.fileContents(rootProject.layout.projectDirectory.file("pins.json")).asText.get()
+) as? Map<*, *>
+    ?: error("Invalid JSON object in pins.json")
+val pinnedCoreCommit = (pinsMap["core"] as? String)
+    ?.takeIf { Regex("^[0-9a-f]{40}$").matches(it) }
+    ?: error("Missing 40-char core pin in pins.json")
+
 android {
     namespace = "io.reader.rebuild"
-    buildFeatures.compose = true
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     compileSdk = 36
     buildToolsVersion = "36.1.0"
     ndkVersion = "26.3.11579264"
@@ -28,6 +40,7 @@ android {
         versionName = "0.1.0-dev"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk.abiFilters += "arm64-v8a"
+        buildConfigField("String", "PINNED_CORE_COMMIT", "\"$pinnedCoreCommit\"")
     }
     signingConfigs.named("debug") {
         storeFile = null
