@@ -20,11 +20,14 @@ class ReaderGoldenTest {
         val scenes = messageGoldenScenes() + localGoldenScenes() + onlineGoldenScenes() + sourceGoldenScenes() + m3GoldenScenes()
         check(scenes.map { it.id }.distinct().size == scenes.size)
         val baseline = File("src/test/resources/goldens")
+        val pinsFile = File(requireNotNull(System.getProperty("reader.pins")) { "Missing reader.pins" })
+        val pins = ReaderProtocolJson.decodeFromString<Pins>(pinsFile.readText())
         val proposal = System.getenv("READER_GOLDEN_CANDIDATES")?.let(::File)
         require(proposal == null || (proposal.isAbsolute && proposal.canonicalFile != baseline.canonicalFile))
         val recorded = if (proposal == null) {
             ReaderProtocolJson.decodeFromString<Manifest>(File(baseline, "manifest.json").readText()).also {
-                check(it.pins == pins && it.runtime == runtime && it.rendering == rendering)
+                check(it.pins == pins) { "Golden manifest pins ${it.pins} do not match $pinsFile: $pins" }
+                check(it.runtime == runtime && it.rendering == rendering)
                 check(it.scenes.map { entry -> entry.id } == scenes.map { scene -> scene.id })
                 check(baseline.listFiles().orEmpty().filter { file -> file.extension == "png" }.map(File::nameWithoutExtension)
                     .toSet() == scenes.map(AndroidGoldenScene::id).toSet())
@@ -74,8 +77,6 @@ class ReaderGoldenTest {
 
     companion object {
         private val manifestJson = Json { prettyPrint = true }
-        private val pins = Pins("da00b16aa7127c7080e87f008fb3071829b61940", "ffd00159d3999cec3925a650d9169a479a350ea8",
-            "756a705881bb05725ff157491c3741c5d00417ec")
         private const val runtime = "Android API 35 / Robolectric 4.16.1 (MIT) / native Skia / zh-CN / mdpi"
         private const val rendering = "Production Compose/View content, Android Canvas to 1x ARGB_8888, exact pixels and SHA-256. Approved Android capture differs from iOS by system chrome, layout engines and symbols."
     }

@@ -1,5 +1,6 @@
 package io.reader.rebuild
 
+import android.os.Bundle
 import android.os.Process
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -45,6 +46,7 @@ class NativeM4JniTest {
     fun realJniExportInspectRollbackAndFourStageRestore(): Unit = runBlocking {
         assertEquals(PHASE_WRITE, phase)
         assertTrue("Use a new readerM4Run for the M4 write phase", home.mkdirs())
+        publishMarker("M4_NATIVE_PHASE pid=${Process.myPid()} run=$run phase=$phase")
 
         val sourceRoot = File(home, "source")
         val sourceOriginals = File(sourceRoot, "Documents/originals")
@@ -75,7 +77,7 @@ class NativeM4JniTest {
             assertEquals(1, exported.originalsPresent)
             assertEquals(0, exported.originalsMissing)
             assertEquals(0, exported.originalsMismatched)
-            println(
+            publishMarker(
                 "M4_NATIVE_IDENTITY pid=${Process.myPid()} libraryChars=${libraryId.length}" +
                     " writerChars=${writerInstanceId.length} writerLowerHex=true",
             )
@@ -94,7 +96,7 @@ class NativeM4JniTest {
             assertEquals(imported.bookId, inspection.localOriginals.single().bookId)
             assertEquals(imported.sha256, inspection.localOriginals.single().original?.sha256)
             assertEquals(1, inspection.originalsPresent)
-            println(
+            publishMarker(
                 "M4_NATIVE_EXPORT pid=${Process.myPid()} books=${inspection.counts.books}" +
                     " progress=${inspection.counts.progressEntries} originals=${inspection.localOriginals.size}" +
                     " sha=${exported.packageSha256}",
@@ -126,7 +128,7 @@ class NativeM4JniTest {
                 sourceBefore,
                 libraryState(source, imported.bookId, imported.originalFile),
             )
-            println(
+            publishMarker(
                 "M4_NATIVE_REJECT pid=${Process.myPid()} wrongPassword=REJECTED corruptPackage=REJECTED" +
                     " shelfSame=true originalSame=true progressSame=true",
             )
@@ -176,7 +178,7 @@ class NativeM4JniTest {
             assertTrue(physicalBackup.backupId.matches(BACKUP_ID_32) && physicalBackup.sha256.matches(HEX_64))
             assertEquals(physicalBackup.sha256, rollback.rollbackBackupSha256)
             assertEquals("library47", physicalBackup.format.wireValue)
-            assertEquals(47L, physicalBackup.schemaUserVersion)
+            assertEquals(47L, physicalBackup.schemaUserVersion.wireValue)
             assertTrue(physicalBackup.bytes > 0)
             assertPhysicalBackupReceipt(source, physicalBackup)
             val rollbackJournal = requireNotNull(explicitCoordinator.currentJournal())
@@ -186,7 +188,7 @@ class NativeM4JniTest {
             assertEquals(rollback.rollbackBackupSha256, rollbackJournal.rollbackBackupSha256)
             assertEquals(null, rollbackJournal.rollbackMetadataSha256)
             assertEquals(stateAfterWrite, libraryState(source, imported.bookId, imported.originalFile))
-            println(
+            publishMarker(
                 "M4_NATIVE_ROLLBACK pid=${Process.myPid()} capability=library47" +
                     " physicalCreate=true physicalBackupId=${physicalBackup.backupId}" +
                     " physicalBackupSha=${physicalBackup.sha256} physicalReceipt=0600 backupDir=0700" +
@@ -207,7 +209,7 @@ class NativeM4JniTest {
             assertEquals(ReaderM4ResourceOutcome.FINALIZED, restored.resourceOutcome)
             assertEquals(ReaderM4ResourcePhase.FINALIZED, restored.finalPhase)
             assertEquals(ReaderM4ResourceRecoveryState.COMPLETE, restored.recoveryState)
-            println(
+            publishMarker(
                 "M4_NATIVE_RESTORE pid=${Process.myPid()} target=resources" +
                     " statusBeforeApply=${restored.statusBeforeApply} apply=committedCurrent quarantine=true" +
                     " resourceStatus=${restored.resourceStatusCalls > 0}" +
@@ -215,7 +217,6 @@ class NativeM4JniTest {
                     " finalize=${restored.finalizeCalls > 0} outcome=${restored.resourceOutcome.wire}" +
                     " recovery=${restored.recoveryState.wire}",
             )
-
             val metadataOnly = restoreInto(
                 targetRoot = File(home, "target-metadata-only"),
                 packageFile = exported.packageFile,
@@ -229,7 +230,7 @@ class NativeM4JniTest {
             assertEquals(0, metadataOnly.parseCalls)
             assertEquals(0, metadataOnly.persistCalls)
             assertEquals(0, metadataOnly.finalizeCalls)
-            println(
+            publishMarker(
                 "M4_NATIVE_RESTORE pid=${Process.myPid()} target=metadata-only" +
                     " statusBeforeApply=${metadataOnly.statusBeforeApply} apply=committedCurrent quarantine=true" +
                     " resourceStatus=${metadataOnly.resourceStatusCalls > 0} metadataOnly=true" +
@@ -262,6 +263,7 @@ class NativeM4JniTest {
         assertTrue(writerPid > 0)
         val readerPid = Process.myPid()
         assertNotEquals("Cold test must run in a new instrumentation process", writerPid, readerPid)
+        publishMarker("M4_NATIVE_PHASE pid=$readerPid run=$run phase=$phase")
 
         val targetRoot = File(home, "cold")
         val errors = ConcurrentLinkedQueue<Throwable>()
@@ -331,7 +333,7 @@ class NativeM4JniTest {
             assertEquals(chapter, after.chapter)
             assertEquals(offset, after.offset)
             assertTrue(coordinator.clearTerminalJournal())
-            println(
+            publishMarker(
                 "M4_NATIVE_COLD pid=${Process.myPid()} writerPid=$writerPid readerPid=$readerPid" +
                     " resume=committedCurrent" +
                     " applyCalls=0 statusCalls=${transport.restoreStatusDelegated}" +
@@ -469,6 +471,8 @@ class NativeM4JniTest {
             assertNotEquals(pkg.bookId, existing.bookId)
             val before = ShelfLibrary(runtime.core).list()
             val beforeExisting = libraryState(runtime, existing.bookId, existing.originalFile)
+            assertEquals(existing.sha256, beforeExisting.originalSha)
+            assertEquals(0L to existing.scalar, beforeExisting.chapter to beforeExisting.offset)
             val beforeOriginals = originals.listFiles()?.associate { it.name to ReaderM4Files.sha256File(it) } ?: emptyMap()
             val transport = RecordingTransport(CoreReaderM4Transport(runtime.core))
             val coordinator = coordinator(
@@ -510,7 +514,7 @@ class NativeM4JniTest {
             assertTrue("Exact47 source-group rejection mutated existing reading progress", progressSame)
             assertFalse("Rejected source-group incoming book became visible", incomingVisible)
             assertTrue("Exact47 source-group rejection errors: $errors", errors.isEmpty())
-            println(
+            publishMarker(
                 "M4_NATIVE_SOURCE_GROUPS pid=${Process.myPid()} code=INTERNAL category=STORAGE_FAILURE" +
                     " reason=$SOURCE_GROUPS_REASON phase=${rejected.phase.wire} failure=${rejected.failureCode}" +
                     " backupCreate=${transport.backupCreateCalls} backupRestore=${transport.backupRestoreCalls}" +
@@ -605,6 +609,7 @@ class NativeM4JniTest {
                 )
                 assertEquals(listOf("local:${imported.bookId}"), confirmedState.shelf)
                 assertEquals(imported.sha256, confirmedState.originalSha)
+                assertEquals(imported.sha256, confirmedState.originalFileSha)
                 assertEquals(0L, confirmedState.chapter)
                 assertEquals(imported.scalar, confirmedState.offset)
             } else {
@@ -693,7 +698,7 @@ class NativeM4JniTest {
             }.let { values ->
                 File(home, CHECKPOINT).outputStream().use { values.store(it, null) }
             }
-            println(
+            publishMarker(
                 "M4_NATIVE_LOST_ACK pid=${Process.myPid()} journal=${prepared.phase.wire}" +
                     " core=${observed.status.wireValue} applyCalls=${transport.restoreApplyCalls}" +
                     " statusFaulted=true originalPending=true progressPending=true checkpoint=$CHECKPOINT",
@@ -725,6 +730,11 @@ class NativeM4JniTest {
         return ReaderM4Coordinator(core, dataDirectory, originals, cache, journal, transport = transport)
     }
 
+    private fun publishMarker(marker: String) {
+        // Status 2 reports progress on this am instrument -r stream.
+        InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply { putString("readerM4Marker", marker) })
+    }
+
     private fun verifyTarget(runtime: LibraryRuntime) {
         assertEquals(targetPackage, context.packageName)
         assertTrue("M4 JNI requires a 64-bit process", Process.is64Bit())
@@ -738,7 +748,7 @@ class NativeM4JniTest {
         val capabilities = requireNotNull(storageFormat.capabilities)
         assertTrue(capabilities.physicalBackup)
         assertTrue(capabilities.physicalRestore)
-        println(
+        publishMarker(
             "M4_NATIVE_TARGET pid=${Process.myPid()} api=${android.os.Build.VERSION.SDK_INT}" +
                 " package=${context.packageName} abi64=true abi=${NativeCoreBridge.abiVersion()}" +
                 " core=${info.buildIdentity.gitCommit} dirty=${info.buildIdentity.gitDirty}" +

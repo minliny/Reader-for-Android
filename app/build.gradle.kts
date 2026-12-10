@@ -14,9 +14,8 @@ val nativeHostOutput = rootProject.layout.projectDirectory.dir(".build/native-m3
 val readerApplicationId = providers.gradleProperty("readerApplicationId")
     .getOrElse("io.reader.minliny.rebuild.android.dev")
 
-val pinsMap = JsonSlurper().parseText(
-    providers.fileContents(rootProject.layout.projectDirectory.file("pins.json")).asText.get()
-) as? Map<*, *>
+val pinsFile = rootProject.layout.projectDirectory.file("pins.json")
+val pinsMap = JsonSlurper().parseText(providers.fileContents(pinsFile).asText.get()) as? Map<*, *>
     ?: error("Invalid JSON object in pins.json")
 val pinnedCoreCommit = (pinsMap["core"] as? String)
     ?.takeIf { Regex("^[0-9a-f]{40}$").matches(it) }
@@ -60,6 +59,8 @@ android {
         it.jvmArgs("-Xcheck:jni", "-Djava.library.path=${nativeHostOutput.dir("host-jni/lib").asFile}")
         it.systemProperty("reader.fixture", file("src/androidTest/assets/fixtures/m1-window.epub").absolutePath)
         it.systemProperty("reader.hostFixtures", file("src/test/resources/m1").absolutePath)
+        it.inputs.file(pinsFile)
+        it.systemProperty("reader.pins", pinsFile.asFile.absolutePath)
         it.doFirst { it.systemProperty("reader.cold.classpath", it.classpath.asPath) }
         it.testLogging.showStandardStreams = true
     }
