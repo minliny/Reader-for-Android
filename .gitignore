@@ -1,66 +1,6 @@
-# macOS
-.DS_Store
-
-# Gradle
+.build/
 .gradle/
 .kotlin/
-build/
-*/build/
-
-# IDE
-*.iml
-.idea/
-
-# Android
-local.properties
-
-# Test artifacts
-**/test-results/
-**/test-output/
-
-# Claude cron runtime
-.claude/scheduled_tasks.*
-
-# Misc
-*.log
-*.tmp
-
-# Agent instructions, configuration, prompts, and local run data
-AGENTS.md
-AGENTS.override.md
-CLAUDE.md
-CLAUDE.local.md
-GEMINI.md
-SKILL.md
-.agents/
-.agent/
-.claude/
-.codex/
-.cursor/
-.cursorrules
-.trae/
-.trae-*/
-.windsurf/
-.windsurfrules
-.aider*
-.mcp.json
-.mcp/
-**/.github/agents/
-**/.github/skills/
-**/.github/prompts/
-**/.github/instructions/
-**/.github/copilot-instructions.md
-!.github/copilot-instructions.md
-/branch-archives/
-
-# Local Android build inputs, native artifacts and private device evidence
-.build/
 .artifacts/
-app/src/core/jniLibs/
-app/src/main/res/font/reader_sans.otf
-app/src/main/res/font/reader_serif_regular.ttf
-app/src/main/res/font/reader_serif_bold.ttf
-**/__pycache__/
-*.pyc
-*.jks
-*.keystore
+**/build/
+local.properties
