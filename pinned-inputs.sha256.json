@@ -1,0 +1,274 @@
+{
+  "harmonyPairedCore": "7b9410da636e0589683396ffa0f9cb926132f7e5",
+  "inputs": {
+    "crates/reader-storage/tests/fixtures/library47-schema.sql": "c7b3bca4ecbe4ef44ab653b0620f45152022ee61fec4a7a758c2bc46e848c097",
+    "design/source-switch/source-switch.visual.json": "559b2691d9aa808c4423f2eedc3d21514f12703f799575106d7b92a18405c4a7",
+    "protocol/reader-command.schema.json": "163803aec8e4950c75a7f1d214f3724d296ee782c9395e20391e0015a5cd774b",
+    "protocol/reader-event.schema.json": "2cc92bfb38e2f1505288fb52a26bd81bb7ad08fa73236a58af173670168c64aa",
+    "protocol/reader-runtime-config.schema.json": "7f80c3a548f71ab2b5d4415af83579f03c725cb0bec0fc72a1e7dc6e91368afa",
+    "reader_ebook_runtime/fixtures/generate-m1-window.py": "dad21aeb7fab6e4c83caaecbb3513a696084646319710b978a16fbe4eb631d78",
+    "reader_ebook_runtime/manifest.json": "f5a9b8866070e7a9537e3c99e9a6efbde226db01d0752375559713bfd7b61b5a",
+    "scripts/core-dependency.json": "3e143732de56fdf2ee7dc7f6fa356fb6519f28b013503ac2c483337b61c9a1c7",
+    "scripts/generate-m1-ui.mjs": "cc1ba18695501f7ccef56ba3ba1561d26b40853699e824d1bff07cd56bd18c99",
+    "scripts/generate-theme-tokens.mjs": "d1d45e180ea1392d9e2b9420d81abe5711ed91f69e8a8e79fbd81ec183a01ed5",
+    "scripts/sync-ui-assets.mjs": "b9a8e12b66165acb5b00efec23657be04a557746c5f314b68906d971992abe1b",
+    "theme/design-metrics.json": "c3d3832f3d7ce01dc365aaa796d85f11cfcdd8965a2477df11f75cfe606c5720",
+    "theme/icon-registry.json": "24f1765c290b57db930f293116c983eed1aeac6e18cf5a401f11145bc546585a",
+    "theme/icons/manga_image_unavailable.svg": "f80ae0083470362ea15ebb61875fc8492c12c98172f98139f06c355c33c2018c",
+    "theme/icons/manga_ink.svg": "b1c64c879355fd212da0bdf2857d519b317bd4eb9f18d842b112f37a8e8ba82b",
+    "theme/icons/manga_locate.svg": "72d5743a52b86f7024ae11ca3c27c843d809bbf286f38d88c08a32343c6949c9",
+    "theme/icons/manga_paper.svg": "170e7429dfa24c02d489642ee6bbdc1f7f8a09b62342138ece34293582afa651",
+    "theme/icons/manga_reading_horizontal.svg": "00f61d684ce357f83b1d8f56849f16bf3b8212d5ce443aec039d69facdda8cd9",
+    "theme/icons/manga_reading_vertical.svg": "28a15b4ad6e93e52dc48f0d5a200621e8b89b3b5c3b21f4f582368ad919bcd19",
+    "theme/icons/reader_control_header_chevron.svg": "176f7ea3416d297cf7437ff30b40877e7dc54aeb0fe492153930cb29e2aa1caa",
+    "theme/icons/settings_gen_navigation.svg": "ef696bb6844746dd733207c0e436be713ad1eda666681a137dc141ede0440f5d",
+    "theme/icons/source_login_lock.svg": "89bf510744936a1a6512692b30e59e2b9530b60c5381c914a5d8dc9b8fd14c4a",
+    "theme/icons/source_switch.svg": "045b598535fb93042437ef023c59b7a86541d6641eb00b4ca78c03ec5aeb1226",
+    "theme/icons/source_v9_cloud.svg": "027c8a09d12cb498291107595883aa7b9b781f1efd97cecd144fbcd7cea407bd",
+    "theme/icons/source_v9_question.svg": "abd067b653830c57b76d4e05d0977eaa876bb6642ddbf4c8f943c56e07bed29f",
+    "theme/icons/source_v9_upload.svg": "f94e36c05543543260798135dfd21e9aea03422852ee034763949a4cb4a40da6",
+    "theme/icons/source_v9_wave.svg": "8bbb986a14152df870b29e30aab9522dc22e6f8656c8bf0516b69f20748bcaa2",
+    "theme/icons/tts_capsule_pause.svg": "ca109c8b77336c05e066837361833758a9836f060ca4e68928de3c80ea6b61a2",
+    "theme/icons/tts_capsule_play.svg": "66066bafbf955727a942f159db94f67093cf8697906d94098ff3f9a7b4b9ae3a",
+    "theme/icons/tts_headphones.svg": "0bb91b6e30d5205e324a305595300d4c9bebd10c2c6c1a0ff128c517edece7fc",
+    "theme/icons/tts_next.svg": "e425a07bc37bb6b4dcf35ad4e6f873c553a1ce57eb29c367c1b7c58fec28cbdb",
+    "theme/icons/tts_online_engine.svg": "38fba472d24377cd6566cd6f493b2c44a5c08df43a9e849b52e789389fb253e6",
+    "theme/icons/tts_pause.svg": "e36e12e4e0e8cbf9a1fe9775d4559dd20f9a4ab27b0f5f770118d79f4ea46472",
+    "theme/icons/tts_play.svg": "7cfb9f6718efd5dbb3b3e4392288e3d63322150001f147cf5297e5aa25254391",
+    "theme/icons/tts_previous.svg": "3cd3d273ee8ef688291991031cfa0bd9c4044f9a480c3e0305761f7acf37a05c",
+    "theme/icons/tts_rate.svg": "d1dad6ef80f693ae50547ae945cd591e763817244685edb8f93b3d6d20b0e2c5",
+    "theme/icons/tts_stop.svg": "8f40a30ec8e2f54c12101137397fb40beadc1cae1bdf05f1a6d100fbddf5803d",
+    "theme/icons/tts_system_engine.svg": "2d118efa833f8109307d0aa2f27eb803ea14c4babffcffb0de6aab369a8546b0",
+    "theme/icons/tts_timer.svg": "8f1f5d0fb6fbca54f9fdd358e8b7b26716307f235a35b2878b1c5280c1594340",
+    "theme/registry.json": "c54859bece331be98c734f9d3095c66b6d453d8a69a2c8c530db40a86331a333"
+  },
+  "manifestDrift": [],
+  "outputs": {
+    "app/src/androidTest/assets/fixtures/m1-window.epub": {
+      "sha256": "35efc3246026578c8f56ea227964bb05a5d7cd8d49ee0f7794221f9ab3a4481e",
+      "source": "ui:reader_ebook_runtime/fixtures/m1-window.epub"
+    },
+    "app/src/main/assets/reader_design/fonts/NotoSansSC-VF.otf": {
+      "sha256": "d13ed01ec8aa45d6178999b648e96fb92150683e9f8e2a581f2acf208dcbe44b",
+      "source": "ui:fonts/NotoSansSC-VF.otf"
+    },
+    "app/src/main/assets/reader_design/fonts/NotoSerifSC-Regular.ttf": {
+      "sha256": "9502147ceba7b5bc7fd3415083f6a5d133f22d8f9efb4974d4b85f3a97ea2d3a",
+      "source": "ui:fonts/NotoSerifSC-Regular.ttf"
+    },
+    "app/src/main/assets/reader_design/fonts/OFL.txt": {
+      "sha256": "5e0da210fb04058a8c0087985d2d456b931c2579811a49655721d3cf0c36b6d6",
+      "source": "ui:fonts/OFL.txt"
+    },
+    "app/src/main/assets/reader_design/icons/manga_image_unavailable.svg": {
+      "sha256": "f80ae0083470362ea15ebb61875fc8492c12c98172f98139f06c355c33c2018c",
+      "source": "ui:theme/icons/manga_image_unavailable.svg"
+    },
+    "app/src/main/assets/reader_design/icons/manga_ink.svg": {
+      "sha256": "b1c64c879355fd212da0bdf2857d519b317bd4eb9f18d842b112f37a8e8ba82b",
+      "source": "ui:theme/icons/manga_ink.svg"
+    },
+    "app/src/main/assets/reader_design/icons/manga_locate.svg": {
+      "sha256": "72d5743a52b86f7024ae11ca3c27c843d809bbf286f38d88c08a32343c6949c9",
+      "source": "ui:theme/icons/manga_locate.svg"
+    },
+    "app/src/main/assets/reader_design/icons/manga_paper.svg": {
+      "sha256": "170e7429dfa24c02d489642ee6bbdc1f7f8a09b62342138ece34293582afa651",
+      "source": "ui:theme/icons/manga_paper.svg"
+    },
+    "app/src/main/assets/reader_design/icons/manga_reading_horizontal.svg": {
+      "sha256": "00f61d684ce357f83b1d8f56849f16bf3b8212d5ce443aec039d69facdda8cd9",
+      "source": "ui:theme/icons/manga_reading_horizontal.svg"
+    },
+    "app/src/main/assets/reader_design/icons/manga_reading_vertical.svg": {
+      "sha256": "28a15b4ad6e93e52dc48f0d5a200621e8b89b3b5c3b21f4f582368ad919bcd19",
+      "source": "ui:theme/icons/manga_reading_vertical.svg"
+    },
+    "app/src/main/assets/reader_design/icons/reader_control_header_chevron.svg": {
+      "sha256": "176f7ea3416d297cf7437ff30b40877e7dc54aeb0fe492153930cb29e2aa1caa",
+      "source": "ui:theme/icons/reader_control_header_chevron.svg"
+    },
+    "app/src/main/assets/reader_design/icons/settings_gen_navigation.svg": {
+      "sha256": "ef696bb6844746dd733207c0e436be713ad1eda666681a137dc141ede0440f5d",
+      "source": "ui:theme/icons/settings_gen_navigation.svg"
+    },
+    "app/src/main/assets/reader_design/icons/source_login_lock.svg": {
+      "sha256": "89bf510744936a1a6512692b30e59e2b9530b60c5381c914a5d8dc9b8fd14c4a",
+      "source": "ui:theme/icons/source_login_lock.svg"
+    },
+    "app/src/main/assets/reader_design/icons/source_switch.svg": {
+      "sha256": "045b598535fb93042437ef023c59b7a86541d6641eb00b4ca78c03ec5aeb1226",
+      "source": "ui:theme/icons/source_switch.svg"
+    },
+    "app/src/main/assets/reader_design/icons/source_v9_cloud.svg": {
+      "sha256": "027c8a09d12cb498291107595883aa7b9b781f1efd97cecd144fbcd7cea407bd",
+      "source": "ui:theme/icons/source_v9_cloud.svg"
+    },
+    "app/src/main/assets/reader_design/icons/source_v9_question.svg": {
+      "sha256": "abd067b653830c57b76d4e05d0977eaa876bb6642ddbf4c8f943c56e07bed29f",
+      "source": "ui:theme/icons/source_v9_question.svg"
+    },
+    "app/src/main/assets/reader_design/icons/source_v9_upload.svg": {
+      "sha256": "f94e36c05543543260798135dfd21e9aea03422852ee034763949a4cb4a40da6",
+      "source": "ui:theme/icons/source_v9_upload.svg"
+    },
+    "app/src/main/assets/reader_design/icons/source_v9_wave.svg": {
+      "sha256": "8bbb986a14152df870b29e30aab9522dc22e6f8656c8bf0516b69f20748bcaa2",
+      "source": "ui:theme/icons/source_v9_wave.svg"
+    },
+    "app/src/main/assets/reader_design/icons/tts_capsule_pause.svg": {
+      "sha256": "ca109c8b77336c05e066837361833758a9836f060ca4e68928de3c80ea6b61a2",
+      "source": "ui:theme/icons/tts_capsule_pause.svg"
+    },
+    "app/src/main/assets/reader_design/icons/tts_capsule_play.svg": {
+      "sha256": "66066bafbf955727a942f159db94f67093cf8697906d94098ff3f9a7b4b9ae3a",
+      "source": "ui:theme/icons/tts_capsule_play.svg"
+    },
+    "app/src/main/assets/reader_design/icons/tts_headphones.svg": {
+      "sha256": "0bb91b6e30d5205e324a305595300d4c9bebd10c2c6c1a0ff128c517edece7fc",
+      "source": "ui:theme/icons/tts_headphones.svg"
+    },
+    "app/src/main/assets/reader_design/icons/tts_next.svg": {
+      "sha256": "e425a07bc37bb6b4dcf35ad4e6f873c553a1ce57eb29c367c1b7c58fec28cbdb",
+      "source": "ui:theme/icons/tts_next.svg"
+    },
+    "app/src/main/assets/reader_design/icons/tts_online_engine.svg": {
+      "sha256": "38fba472d24377cd6566cd6f493b2c44a5c08df43a9e849b52e789389fb253e6",
+      "source": "ui:theme/icons/tts_online_engine.svg"
+    },
+    "app/src/main/assets/reader_design/icons/tts_pause.svg": {
+      "sha256": "e36e12e4e0e8cbf9a1fe9775d4559dd20f9a4ab27b0f5f770118d79f4ea46472",
+      "source": "ui:theme/icons/tts_pause.svg"
+    },
+    "app/src/main/assets/reader_design/icons/tts_play.svg": {
+      "sha256": "7cfb9f6718efd5dbb3b3e4392288e3d63322150001f147cf5297e5aa25254391",
+      "source": "ui:theme/icons/tts_play.svg"
+    },
+    "app/src/main/assets/reader_design/icons/tts_previous.svg": {
+      "sha256": "3cd3d273ee8ef688291991031cfa0bd9c4044f9a480c3e0305761f7acf37a05c",
+      "source": "ui:theme/icons/tts_previous.svg"
+    },
+    "app/src/main/assets/reader_design/icons/tts_rate.svg": {
+      "sha256": "d1dad6ef80f693ae50547ae945cd591e763817244685edb8f93b3d6d20b0e2c5",
+      "source": "ui:theme/icons/tts_rate.svg"
+    },
+    "app/src/main/assets/reader_design/icons/tts_stop.svg": {
+      "sha256": "8f40a30ec8e2f54c12101137397fb40beadc1cae1bdf05f1a6d100fbddf5803d",
+      "source": "ui:theme/icons/tts_stop.svg"
+    },
+    "app/src/main/assets/reader_design/icons/tts_system_engine.svg": {
+      "sha256": "2d118efa833f8109307d0aa2f27eb803ea14c4babffcffb0de6aab369a8546b0",
+      "source": "ui:theme/icons/tts_system_engine.svg"
+    },
+    "app/src/main/assets/reader_design/icons/tts_timer.svg": {
+      "sha256": "8f1f5d0fb6fbca54f9fdd358e8b7b26716307f235a35b2878b1c5280c1594340",
+      "source": "ui:theme/icons/tts_timer.svg"
+    },
+    "app/src/main/assets/reader_ebook_runtime/reader-ebook-dom.js": {
+      "sha256": "013f16e5f39bda18d3aa3175bd1c16442a6130a7f80107db1211061744927f66",
+      "source": "ui:reader_ebook_runtime/reader-ebook-dom.js"
+    },
+    "app/src/main/assets/reader_ebook_runtime/reader-ebook-runtime.js": {
+      "sha256": "c3df68596aad8872a2a6525e5c33748e77e42d0c4d5c1aa0bb7edb1551cbfc4b",
+      "source": "ui:reader_ebook_runtime/reader-ebook-runtime.js"
+    },
+    "app/src/main/assets/reader_ebook_runtime/shell.html": {
+      "sha256": "e687a3c70480d8e2685c4625ad73d376dc9a3a9eed55d1aec8231eff22f64b14",
+      "source": "ui:reader_ebook_runtime/shell.html"
+    },
+    "app/src/main/java/com/reader/core/NativeCoreBridge.java": {
+      "sha256": "0c84e39137da696a251aa7105e729b3a53f8c50ca2eb8e7821adc190386e1aa1",
+      "source": "core:bindings/android/src/main/java/com/reader/core/NativeCoreBridge.java"
+    },
+    "app/src/main/java/com/reader/core/ReaderCoreAssetException.java": {
+      "sha256": "25b215e26790b5bb68ebadf39818393d673a625ba525483f029fa5df0b42cb44",
+      "source": "core:bindings/android/src/main/java/com/reader/core/ReaderCoreAssetException.java"
+    },
+    "app/src/main/java/com/reader/core/ReaderCoreException.java": {
+      "sha256": "e60b4abb853212292cc4b79052c79efa79e2b76ad046bc28d18d8b53408136d1",
+      "source": "core:bindings/android/src/main/java/com/reader/core/ReaderCoreException.java"
+    },
+    "app/src/main/java/com/reader/core/ReaderCoreLastError.java": {
+      "sha256": "427a2988d5d2fff74f5d81b39136c83daac5e3c1581dab95b083d8f0cbc0e894",
+      "source": "core:bindings/android/src/main/java/com/reader/core/ReaderCoreLastError.java"
+    },
+    "app/src/main/java/com/reader/core/ReaderCoreRuntime.java": {
+      "sha256": "604b5ad5279c8d013b1fe1ffff449df2152068196e0f997d8e287f7d130b3f9f",
+      "source": "core:bindings/android/src/main/java/com/reader/core/ReaderCoreRuntime.java"
+    },
+    "app/src/main/kotlin/com/reader/core/ReaderStorageProbe.kt": {
+      "sha256": "7d3792491a8193f4fe56efb7c8e65d4e7a459bdf7f9121e83e09c2330e27267c",
+      "source": "core:bindings/android/src/main/kotlin/com/reader/core/ReaderStorageProbe.kt"
+    },
+    "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolCommandParams.kt": {
+      "sha256": "39d649f44e5e46c8f830f2a17c8b34cd7430ff1182f4f40efd610470233f3e53",
+      "source": "core:bindings/android/generated/ReaderProtocolCommandParams.kt"
+    },
+    "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolM1.kt": {
+      "sha256": "9595ea48d1ff4df24a7834add33f8237575402b0fb7b3820ae1fa8c66473c1a3",
+      "source": "core:bindings/android/generated/ReaderProtocolM1.kt"
+    },
+    "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolM2.kt": {
+      "sha256": "a622ad8b0a2315eedcd9939fe4296d9883f7f6fd72fc052ed5ffd06d830d1cc2",
+      "source": "core:bindings/android/generated/ReaderProtocolM2.kt"
+    },
+    "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolM2Models.kt": {
+      "sha256": "198284c54cc77af6b1679d0453725030031ddb1ad994c6fdfec40ba4dc187ae4",
+      "source": "core:bindings/android/generated/ReaderProtocolM2Models.kt"
+    },
+    "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolM3.kt": {
+      "sha256": "ce0289756764c19e8d6e5c1a571be07ae53f9aa676178e3a29264a4bce0817a9",
+      "source": "core:bindings/android/generated/ReaderProtocolM3.kt"
+    },
+    "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolM4.kt": {
+      "sha256": "e6aa094527ecf06487f176f0850f4c80026eb29be9d75dc1627d77e6c6d67e70",
+      "source": "core:bindings/android/generated/ReaderProtocolM4.kt"
+    },
+    "app/src/main/kotlin/io/reader/rebuild/core/generated/ReaderProtocolModels.kt": {
+      "sha256": "a2efddc9424afac7dc3622341ca825b6775d3d38fcf0715020a704ac4a500508",
+      "source": "core:bindings/android/generated/ReaderProtocolModels.kt"
+    },
+    "app/src/main/kotlin/io/reader/rebuild/design/generated/ReaderDesignMetrics.kt": {
+      "sha256": "2ede65255d661333f5acafefe319c74efc8c32d936f2969e7e8db86018d7dd80",
+      "source": "ui:theme/generated/android/ReaderDesignMetrics.kt"
+    },
+    "app/src/main/kotlin/io/reader/rebuild/design/generated/ReaderIconRegistry.kt": {
+      "sha256": "dd916cbe5c3743dc11bedd297a71565c1bb383ec2c20d0a2fd0543ae1cc47e4f",
+      "source": "ui:theme/generated/android/ReaderIconRegistry.kt"
+    },
+    "app/src/main/kotlin/io/reader/rebuild/design/generated/ReaderThemeTokens.kt": {
+      "sha256": "2f98db01d41f7b81f793aa61cbafd2a1d4a883e0d472e7b89415b17afdc7e3eb",
+      "source": "ui:theme/generated/android/ReaderThemeTokens.kt"
+    },
+    "app/src/test/resources/m1/hold_storage_write.py": {
+      "sha256": "536bc7ed50493ccd7337d55d95e0a61bf8a3b0e8d3ca249f1e3e1f1a9ea082f3",
+      "source": "core:tools/m1-rpc-smoke/hold_storage_write.py"
+    },
+    "app/src/test/resources/m1/library47-schema.1.sql": {
+      "sha256": "c93383cbcf9db355d04bfcd9e76e9222db973a3202cf7d7c8ef528126945e1f2",
+      "source": "core:crates/reader-storage/tests/fixtures/library47-schema.sql[part 1]"
+    },
+    "app/src/test/resources/m1/library47-schema.2.sql": {
+      "sha256": "f0de65cda2bfabcb7ea7b91b196b9ede2827272fb6c6e33578705309cef58a1f",
+      "source": "core:crates/reader-storage/tests/fixtures/library47-schema.sql[part 2]"
+    },
+    "app/src/test/resources/m1/local-reading.txt": {
+      "sha256": "e8909dde7e25a2c81b51629284a21ab82651e97c9c9f3416bc068fd9b347b63e",
+      "source": "core:protocol/fixtures/m1/local-reading.txt"
+    },
+    "app/src/test/resources/m1/reading-lifecycle.json": {
+      "sha256": "985924832803518b5162d27e90e0d063d54bd4e33e6d44d28d64d97484b26499",
+      "source": "core:protocol/fixtures/m1/reading-lifecycle.json"
+    },
+    "app/src/test/resources/m1/scalar-selection.json": {
+      "sha256": "614414f2370795e98fc63df8e0a463f1ff8c9f4be733fde565bac573b3daa579",
+      "source": "core:protocol/fixtures/m1/scalar-selection.json"
+    }
+  },
+  "pins": {
+    "core": "87d115588462d3c449da1e926538c861040f93e0",
+    "harmony": "756a705881bb05725ff157491c3741c5d00417ec",
+    "ui": "b26b4357112ec9707966dd562ce142e9ecaa2f75"
+  },
+  "uiRuntimeHarmonyCommit": null
+}

@@ -1,144 +1,113 @@
+import groovy.json.JsonSlurper
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
+
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-val readerCoreDependency = groovy.json.JsonSlurper()
-    .parse(rootProject.file("scripts/core-dependency.json")) as Map<*, *>
+val nativeOutput = rootProject.layout.projectDirectory.dir(".build/native-m3")
+val nativeHostOutput = rootProject.layout.projectDirectory.dir(".build/native-m3-host")
+val readerApplicationId = providers.gradleProperty("readerApplicationId")
+    .getOrElse("io.reader.minliny.rebuild.android.dev")
+
+val pinsFile = rootProject.layout.projectDirectory.file("pins.json")
+val pinsMap = JsonSlurper().parseText(providers.fileContents(pinsFile).asText.get()) as? Map<*, *>
+    ?: error("Invalid JSON object in pins.json")
+val pinnedCoreCommit = (pinsMap["core"] as? String)
+    ?.takeIf { Regex("^[0-9a-f]{40}$").matches(it) }
+    ?: error("Missing 40-char core pin in pins.json")
 
 android {
-    namespace = "io.reader.android"
-    compileSdk = 37
-    compileSdkMinor = 0
+    namespace = "io.reader.rebuild"
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    compileSdk = 36
     buildToolsVersion = "36.1.0"
+    ndkVersion = "26.3.11579264"
+
     defaultConfig {
-        applicationId = "io.reader.minliny"
-        minSdk = 24
+        applicationId = readerApplicationId
+        minSdk = 26
         targetSdk = 36
-        // Product version is intentionally undeclared. This is only an install revision.
-        versionCode = providers.gradleProperty("readerVersionCode").orElse("1").get().toInt()
+        versionCode = 1
+        versionName = "0.1.0-dev"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk { abiFilters += "arm64-v8a" }
-        buildConfigField("String", "CORE_COMMIT", "\"${readerCoreDependency["commit"]}\"")
-        buildConfigField("String", "HARMONY_REFERENCE", "\"3b297fdc7e724cf655eca3bac2a8efeda2001c56\"")
+        ndk.abiFilters += "arm64-v8a"
+        buildConfigField("String", "PINNED_CORE_COMMIT", "\"$pinnedCoreCommit\"")
     }
-    sourceSets {
-        getByName("main") {
-            java.setSrcDirs(listOf("src/core/java"))
-            kotlin.setSrcDirs(listOf("src/main/kotlin/io"))
-            jniLibs.setSrcDirs(listOf("src/core/jniLibs"))
-        }
-        getByName("test") {
-            java.setSrcDirs(emptyList<String>())
-            kotlin.setSrcDirs(listOf("src/test/kotlin/io"))
-        }
-        getByName("androidTest") {
-            java.setSrcDirs(emptyList<String>())
-            kotlin.setSrcDirs(listOf("src/androidTest/kotlin/io"))
-        }
+    signingConfigs.named("debug") {
+        storeFile = null
+        storePassword = null
+        keyAlias = null
+        keyPassword = null
     }
-    buildFeatures { compose = true; buildConfig = true }
+    buildTypes.configureEach { signingConfig = null }
+    packaging.jniLibs.useLegacyPackaging = false
+    sourceSets.getByName("main").jniLibs.srcDir(nativeOutput.dir("android-jni/libs"))
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    packaging { jniLibs { useLegacyPackaging = false } }
-    testOptions { execution = "HOST" }
-}
-
-androidComponents {
-    // Keep symbols for debug APK inspection without carrying them into a
-    // release package.
-    onVariants(selector().withBuildType("debug")) { variant ->
-        variant.packaging.jniLibs.keepDebugSymbols.add("**/*.so")
+    testOptions.unitTests.isIncludeAndroidResources = true
+    testOptions.unitTests.all {
+        it.jvmArgs("-Xcheck:jni", "-Djava.library.path=${nativeHostOutput.dir("host-jni/lib").asFile}")
+        it.systemProperty("reader.fixture", file("src/androidTest/assets/fixtures/m1-window.epub").absolutePath)
+        it.systemProperty("reader.hostFixtures", file("src/test/resources/m1").absolutePath)
+        it.inputs.file(pinsFile)
+        it.systemProperty("reader.pins", pinsFile.asFile.absolutePath)
+        it.doFirst { it.systemProperty("reader.cold.classpath", it.classpath.asPath) }
+        it.testLogging.showStandardStreams = true
     }
 }
 
-tasks.register("writeDebugRuntimeArtifacts") {
-    val output = layout.buildDirectory.file("reports/debug-runtime-artifacts.json")
-    outputs.file(output)
-    outputs.upToDateWhen { false }
-    doLast {
-        val artifacts = configurations.getByName("debugRuntimeClasspath")
-            .resolvedConfiguration.resolvedArtifacts.map {
-                mapOf("group" to it.moduleVersion.id.group, "name" to it.name,
-                    "version" to it.moduleVersion.id.version, "file" to it.file.absolutePath)
-            }.sortedBy { it["group"] + ":" + it["name"] }
-        output.get().asFile.apply {
-            parentFile.mkdirs()
-            writeText(groovy.json.JsonOutput.toJson(mapOf("schemaVersion" to 1,
-                "configuration" to "debugRuntimeClasspath",
-                "runId" to providers.gradleProperty("readerArtifactRunId").get(), "artifacts" to artifacts)))
-        }
-    }
-}
+kotlin.compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
 
-kotlin {
-    jvmToolchain(17)
-}
-
-val syncReaderFonts by tasks.registering {
-    val fontDestDir = layout.projectDirectory.dir("src/main/res/font")
-    val explicitUiDir = providers.environmentVariable("READER_UI_DIR").orNull
-    val repoRootDir = rootProject.projectDir
-    doLast {
-        val uiRoot = if (!explicitUiDir.isNullOrBlank()) {
-            file(explicitUiDir)
-        } else {
-            repoRootDir.parentFile?.let { file("${it.absolutePath}/Reader-UI") }
-        }
-        val mappings = mapOf(
-            "reader_sans.otf" to "NotoSansSC-VF.otf",
-            "reader_serif_regular.ttf" to "NotoSerifSC-Regular.ttf",
-            "reader_serif_bold.ttf" to "NotoSerifSC-Bold.ttf",
-        )
-        val destDir = fontDestDir.asFile
-        destDir.mkdirs()
-        for ((destName, sourceName) in mappings) {
-            val destFile = file("${destDir.absolutePath}/$destName")
-            val sourceFile = uiRoot?.let { file("${it.absolutePath}/fonts/$sourceName") }
-            if (sourceFile != null && sourceFile.isFile) {
-                if (!destFile.isFile || destFile.length() != sourceFile.length()) {
-                    sourceFile.copyTo(destFile, overwrite = true)
-                }
-            } else if (!destFile.isFile) {
-                throw GradleException(
-                    "Missing synced font res/font/$destName. Set READER_UI_DIR or place Reader-UI as a sibling directory and run: node ../Reader-UI/scripts/sync-fonts.mjs --write --target android",
-                )
-            }
-        }
-    }
-}
-
-tasks.named("preBuild").configure {
-    dependsOn(syncReaderFonts)
+// The loopback HTTP fixture runs on the host JDK. Android and instrumentation
+// compilation keep the Android bootclasspath.
+tasks.withType<KotlinJvmCompile>().matching { it.name.endsWith("UnitTestKotlin") }.configureEach {
+    compilerOptions.noJdk.set(false)
+    compilerOptions.freeCompilerArgs.add("-Xadd-modules=jdk.httpserver")
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2025.12.01")
-    implementation(composeBom)
-    androidTestImplementation(composeBom)
-    implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.activity:activity-compose:1.11.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.recyclerview:recyclerview:1.4.0")
+    implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.webkit:webkit:1.18.0")
-    implementation("com.squareup.okhttp3:okhttp:5.5.1")
-    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.compose.ui:ui:1.10.0")
+    implementation("androidx.compose.foundation:foundation:1.10.0")
+    implementation("androidx.compose.material3:material3:1.4.0")
+    implementation("androidx.compose.material:material-icons-extended:1.7.8")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
+    implementation("androidx.media3:media3-session:1.8.0")
+    implementation("androidx.media3:media3-exoplayer:1.8.0")
+    implementation("com.caverock:androidsvg-aar:1.4")
+    implementation("com.squareup.okhttp3:okhttp:5.4.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-    debugImplementation("androidx.compose.ui:ui-tooling")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
-    testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
-    testImplementation("com.squareup.okhttp3:okhttp-tls:5.5.1")
+    testImplementation("org.robolectric:robolectric:4.16.1")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
-    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+}
+
+val pinnedInputs = tasks.register<Exec>("checkPinnedInputs") {
+    workingDir(rootProject.projectDir)
+    commandLine("python3", "scripts/sync-pinned.py", "--check")
+}
+tasks.named("preBuild") { dependsOn(pinnedInputs) }
+
+val checkAndroidJni = tasks.register("checkAndroidJni") {
+    val library = nativeOutput.file("android-jni/libs/arm64-v8a/libreader_core_jni.so")
+    doLast { check(library.asFile.isFile) { "Build the pinned arm64 JNI with scripts/build-native.sh" } }
+}
+tasks.matching { it.name == "mergeDebugJniLibFolders" || it.name == "mergeReleaseJniLibFolders" }.configureEach {
+    dependsOn(checkAndroidJni)
 }
