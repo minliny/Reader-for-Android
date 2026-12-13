@@ -45,10 +45,13 @@ internal fun BookDetailScreen(
             if (input.local) {
                 book = BookReference(checkNotNull(existing) { "书籍已移出书架" })
             } else {
+                if (existing != null && book.contentKind == null) {
+                    book = book.copy(contentKind = BookReference(existing).contentKind)
+                }
                 val cached = online.cachedDirectory(io.reader.rebuild.features.reading.OnlineBookKey(input.sourceId, input.bookId))
                 readerResult { online.detail(input.detailParams) }.onSuccess {
                     detail = it
-                    book = input.fromDetail(it)
+                    book = book.fromDetail(it)
                 }.onFailure { failure -> if (cached == null) throw failure else feedback("detail-cache", "在线详情更新失败，仍可打开缓存章节") }
             }
             inShelf = existing != null
@@ -69,7 +72,7 @@ internal fun BookDetailScreen(
                     feedback("shelf-add", "已加入书架")
                 }.onFailure { feedback("shelf-add", it.localizedMessage ?: "加入书架失败") }
             } else feedback("shelf-add", "请在线更新详情后重试")
-        }, onDownload = if (book.local) null else ({ onDownload(book) }),
+        }, onDownload = if (book.local || book.isManga()) null else ({ onDownload(book) }),
         onSwitch = if (book.local) null else ({ onRead(book, false, true) }))
     ReaderConfirmation(confirmation, ownerForeground = true, onDismiss = { confirmation = null }) {
         confirmation = null

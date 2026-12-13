@@ -38,6 +38,7 @@ import com.reader.core.protocol.M2DownloadOperationReceipt
 import com.reader.core.protocol.M2DownloadOperationReceiptPhase
 import com.reader.core.protocol.M2ReadingDocumentBlockDataImage
 import com.reader.core.protocol.ReaderM2
+import io.reader.rebuild.core.CoreRejected
 import io.reader.rebuild.core.RequestIdentity
 import io.reader.rebuild.features.reading.OnlineBookKey
 import io.reader.rebuild.features.reading.OnlineReadingCoordinator
@@ -90,11 +91,16 @@ internal class DownloadCoordinator(private val reading: OnlineReadingCoordinator
                 journal.remember(params)
                 val operation = core.submit(ReaderM2.cacheBookPrefetch, params)
                 identity.complete(operation.identity)
-                val result = operation.await()
-                val receipt = confirm(exact)
-                materialize(receipt, params)
-                journal.forget(requireNotNull(params.operationId))
-                result
+                try {
+                    val result = operation.await()
+                    val receipt = confirm(exact)
+                    materialize(receipt, params)
+                    journal.forget(requireNotNull(params.operationId))
+                    result
+                } catch (failure: Throwable) {
+                    forgetIfPreAdmissionRejection(failure, exact, params)
+                    throw failure
+                }
             }
             synchronized(monitor) {
                 owners.remove(key)
@@ -130,7 +136,14 @@ internal class DownloadCoordinator(private val reading: OnlineReadingCoordinator
                 val expected = exactPrefetch(params)
                 val original = query(expected)
                 val neverAdmitted = original.receipt == null && (original.head?.sequence ?: 0L) < requireNotNull(params.sequence)
-                if (original.canResumeOriginal || neverAdmitted) core.call(ReaderM2.cacheBookPrefetch, params)
+                if (original.canResumeOriginal || neverAdmitted) {
+                    try {
+                        core.call(ReaderM2.cacheBookPrefetch, params)
+                    } catch (failure: Throwable) {
+                        forgetIfPreAdmissionRejection(failure, expected, params)
+                        throw failure
+                    }
+                }
                 val observed = confirm(expected)
                 materialize(observed, params)
                 journal.forget(requireNotNull(params.operationId))
@@ -138,6 +151,18 @@ internal class DownloadCoordinator(private val reading: OnlineReadingCoordinator
             }
         } finally {
             synchronized(monitor) { owners.remove(book) }
+        }
+    }
+
+    private suspend fun forgetIfPreAdmissionRejection(
+        failure: Throwable,
+        exact: M2CacheDownloadOperationQueryParams,
+        params: M2CacheBookPrefetchParams,
+    ) {
+        if (failure !is CoreRejected || failure.detail.retryable) return
+        val observed = runCatching { query(exact) }.getOrNull() ?: return
+        if (observed.receipt == null && (observed.head?.sequence ?: 0L) < requireNotNull(params.sequence)) {
+            journal.forget(requireNotNull(params.operationId))
         }
     }
 

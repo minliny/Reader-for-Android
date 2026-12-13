@@ -6,9 +6,12 @@ import android.app.Activity
 import android.view.WindowManager
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
@@ -34,6 +37,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -46,6 +50,7 @@ import kotlinx.coroutines.launch
 import io.reader.rebuild.core.readerResult
 import io.reader.rebuild.design.LocalReaderColors
 import io.reader.rebuild.design.PageState
+import io.reader.rebuild.design.ReaderButton
 import io.reader.rebuild.design.ReaderMessageOverlay
 import io.reader.rebuild.design.ReaderPageState
 import io.reader.rebuild.design.RecoveryAction
@@ -185,8 +190,15 @@ internal fun ReadingScreen(
                 readerResult { journey.open(target, index, position.takeIf { ready }, bookmark) }
                     .onSuccess { if (!leaving) { accept(it); sheet = null } }
                     .onFailure {
-                        loadFailure = it.localizedMessage ?: "无法打开章节"
-                        if (document != null && !leaving) sheet = ReaderSheet.FAILED_CHAPTER
+                        val errorMessage = it.localizedMessage ?: "无法打开章节"
+                        loadFailure = errorMessage
+                        if (!leaving) {
+                            if (document != null) sheet = ReaderSheet.FAILED_CHAPTER
+                            else {
+                                sheet = null
+                                message("open", errorMessage)
+                            }
+                        }
                     }
                 busy = false
             }
@@ -239,7 +251,14 @@ internal fun ReadingScreen(
                 startWithDirectory -> ReaderSheet.DIRECTORY
                 else -> null
             }
-        }.onFailure { loadFailure = it.localizedMessage ?: "无法打开正文" }
+        }.onFailure {
+            loadFailure = it.localizedMessage ?: "无法打开正文"
+            val cached = readerResult { journey.cachedDirectoryEntries(book) }.getOrDefault(emptyList())
+            if (cached.isNotEmpty() && !leaving) {
+                directory = cached
+                if (startWithDirectory) sheet = ReaderSheet.DIRECTORY
+            }
+        }
         busy = false
     }
 
@@ -269,10 +288,19 @@ internal fun ReadingScreen(
         ReaderPaperFrame(appearance, statusInset = statusHeight) {
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(
                 WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))) {
-                if (readingChapter == null) ReaderPageState(
-                    loadFailure?.let { PageState.Failure(it, generation) } ?: PageState.Loading,
-                    Modifier.align(Alignment.Center), onRetry = { if (it == generation) open(requestedIndex) },
-                ) else key(generation) {
+                if (readingChapter == null) Column(
+                    Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    ReaderPageState(
+                        loadFailure?.let { PageState.Failure(it, generation) } ?: PageState.Loading,
+                        onRetry = { if (it == generation) open(requestedIndex) },
+                    )
+                    if (directory.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        ReaderButton("查看目录", onClick = { sheet = ReaderSheet.DIRECTORY })
+                    }
+                } else key(generation) {
                     val expected = generation
                     Box(Modifier.fillMaxSize().testTag("reading.page").semantics {
                         contentDescription = if (ready) "阅读页已载入：${readingChapter.book.title}"
@@ -315,34 +343,42 @@ internal fun ReadingScreen(
     }
 
     val layer = sheet
-    if (layer != null && readingChapter != null) ModalBottomSheet(onDismissRequest = { sheet = null }) {
-        when (layer) {
-            ReaderSheet.DIRECTORY -> ReadingDirectorySheet(directory, readingChapter.index,
-                onSelect = { open(it) },
-                onRefresh = if (readingChapter.online == null) null else suspend {
-                    directory = journey.refreshDirectory(readingChapter.book)
-                })
-            ReaderSheet.BOOKMARKS -> ReadingBookmarkSheet(readingChapter, journey, onAdd = {
-                val at = scalar
-                journey.bookmark(readingChapter, at)
-            }, onJump = { open(it.chapterIndex, it) })
-            ReaderSheet.SOURCES -> if (pending == null) ReadingSourceSheet(readingChapter.book, journey, busy, ::switch)
-            else PendingSourceSwitchSheet(busy) {
-                busy = true
-                screenScope.launch {
-                    readerResult { journey.recover(pending, rollback = true) }.onSuccess {
-                        if (it != null) {
-                            accept(it)
-                            onBookChanged(it.book)
-                            unsettled = null
-                            sheet = null
-                        } else message("recover", "暂未收到换源结果，请稍后核对")
-                    }.onFailure { message("recover", "无法撤回换源，已保留上次记录") }
-                    busy = false
+    if (layer != null && (readingChapter != null || (layer == ReaderSheet.DIRECTORY && directory.isNotEmpty()) || (layer == ReaderSheet.SOURCES && pending != null))) {
+        ModalBottomSheet(onDismissRequest = { sheet = null }) {
+            when (layer) {
+                ReaderSheet.DIRECTORY -> ReadingDirectorySheet(directory, readingChapter?.index ?: -1L,
+                    onSelect = { open(it) },
+                    onRefresh = if (readingChapter?.online == null && book.local) null else suspend {
+                        directory = journey.refreshDirectory(readingChapter?.book ?: book)
+                    })
+                ReaderSheet.BOOKMARKS -> {
+                    val chapter = readingChapter ?: return@ModalBottomSheet
+                    ReadingBookmarkSheet(chapter, journey, onAdd = {
+                        val at = scalar
+                        journey.bookmark(chapter, at)
+                    }, onJump = { open(it.chapterIndex, it) })
                 }
+                ReaderSheet.SOURCES -> {
+                    val chapter = readingChapter
+                    if (pending == null && chapter != null) ReadingSourceSheet(chapter.book, journey, busy, ::switch)
+                    else if (pending != null) PendingSourceSwitchSheet(busy) {
+                        busy = true
+                        screenScope.launch {
+                            readerResult { journey.recover(pending, rollback = true) }.onSuccess {
+                                if (it != null) {
+                                    accept(it)
+                                    onBookChanged(it.book)
+                                    unsettled = null
+                                    sheet = null
+                                } else message("recover", "暂未收到换源结果，请稍后核对")
+                            }.onFailure { message("recover", "无法撤回换源，已保留上次记录") }
+                            busy = false
+                        }
+                    }
+                }
+                ReaderSheet.FAILED_CHAPTER -> ReaderPageState(PageState.Failure(
+                    loadFailure ?: "无法加载章节", generation), onRetry = { if (it == generation) open(requestedIndex) })
             }
-            ReaderSheet.FAILED_CHAPTER -> ReaderPageState(PageState.Failure(
-                loadFailure ?: "无法加载章节", generation), onRetry = { if (it == generation) open(requestedIndex) })
         }
     }
 }
