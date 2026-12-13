@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 core=$(cd "$1" && pwd)
+mkdir -p "$2"
 out=$(cd "$2" && pwd)
 target_dir=${3:-${CARGO_TARGET_DIR:?}}
 java_root=${JAVA_HOME:-$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')}

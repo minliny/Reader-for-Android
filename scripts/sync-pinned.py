@@ -8,7 +8,14 @@ from pathlib import Path
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKSPACE = ROOT.parents[1]
+WORKSPACE = next(
+    (
+        parent
+        for parent in ROOT.parents
+        if all((parent / name).is_dir() for name in ('Reader-Core', 'Reader-UI', 'Reader-for-HarmonyOS'))
+    ),
+    ROOT.parents[0],
+)
 MAIN = Path('app/src/main')
 KOTLIN = MAIN / 'kotlin/io/reader/rebuild'
 
@@ -73,7 +80,6 @@ def main():
         core_map[path] = MAIN / Path(path).relative_to('bindings/android/src/main')
     for name in ('local-reading.txt', 'reading-lifecycle.json', 'scalar-selection.json'):
         core_map[f'protocol/fixtures/m1/{name}'] = Path(f'app/src/test/resources/m1/{name}')
-    core_map['tools/m1-rpc-smoke/hold_storage_write.py'] = Path('app/src/test/resources/m1/hold_storage_write.py')
     ui_map = source_paths['ui']
     for name in ('ReaderThemeTokens', 'ReaderDesignMetrics', 'ReaderIconRegistry'):
         ui_map[f'theme/generated/android/{name}.kt'] = KOTLIN / f'design/generated/{name}.kt'

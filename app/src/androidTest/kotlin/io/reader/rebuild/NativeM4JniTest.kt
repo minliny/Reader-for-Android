@@ -177,8 +177,8 @@ class NativeM4JniTest {
             assertEquals(physicalBackup.backupId, rollback.rollbackBackupId)
             assertTrue(physicalBackup.backupId.matches(BACKUP_ID_32) && physicalBackup.sha256.matches(HEX_64))
             assertEquals(physicalBackup.sha256, rollback.rollbackBackupSha256)
-            assertEquals("library47", physicalBackup.format.wireValue)
-            assertEquals(47L, physicalBackup.schemaUserVersion.wireValue)
+            assertEquals("library50", physicalBackup.format.wireValue)
+            assertEquals(50L, physicalBackup.schemaUserVersion.wireValue)
             assertTrue(physicalBackup.bytes > 0)
             assertPhysicalBackupReceipt(source, physicalBackup)
             val rollbackJournal = requireNotNull(explicitCoordinator.currentJournal())
@@ -189,7 +189,7 @@ class NativeM4JniTest {
             assertEquals(null, rollbackJournal.rollbackMetadataSha256)
             assertEquals(stateAfterWrite, libraryState(source, imported.bookId, imported.originalFile))
             publishMarker(
-                "M4_NATIVE_ROLLBACK pid=${Process.myPid()} capability=library47" +
+                "M4_NATIVE_ROLLBACK pid=${Process.myPid()} capability=library50" +
                     " physicalCreate=true physicalBackupId=${physicalBackup.backupId}" +
                     " physicalBackupSha=${physicalBackup.sha256} physicalReceipt=0600 backupDir=0700" +
                     " preparePhase=failed postWriteBlocked=true pending=false" +
@@ -742,9 +742,9 @@ class NativeM4JniTest {
         val info = runtime.info
         assertEquals(CORE_COMMIT, info.buildIdentity.gitCommit)
         assertFalse(info.buildIdentity.gitDirty)
-        assertEquals(47L, info.sqliteUserVersion)
+        assertEquals(50L, info.sqliteUserVersion)
         val storageFormat = requireNotNull(info.storageFormat)
-        assertEquals(CoreStorageFormatInfoFormat.LIBRARY47, storageFormat.format)
+        assertEquals(CoreStorageFormatInfoFormat.LIBRARY50, storageFormat.format)
         val capabilities = requireNotNull(storageFormat.capabilities)
         assertTrue(capabilities.physicalBackup)
         assertTrue(capabilities.physicalRestore)

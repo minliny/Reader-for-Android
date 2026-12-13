@@ -163,6 +163,16 @@ public final class ReaderCoreRuntime implements Closeable {
         return NativeCoreBridge.libraryBackupIdentity(dataDirectory);
     }
 
+    /** Read-only live database identity and logical write-generation proof. */
+    public static String libraryLiveDatabaseProof(String dataDirectory) {
+        return NativeCoreBridge.libraryLiveDatabaseProof(dataDirectory);
+    }
+
+    /** Raw UTF-8 JSON bytes variant of {@link #libraryLiveDatabaseProof}. */
+    public static byte[] libraryLiveDatabaseProofBytes(String dataDirectory) {
+        return NativeCoreBridge.libraryLiveDatabaseProofBytes(dataDirectory);
+    }
+
     /** Strict charset encoding in Core; returns bytes in the requested charset. */
     public static byte[] encodeText(String text, String charset, long maximumBytes) {
         return NativeCoreBridge.encodeText(text, charset, maximumBytes);

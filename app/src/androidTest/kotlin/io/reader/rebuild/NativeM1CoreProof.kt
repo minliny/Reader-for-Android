@@ -38,7 +38,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal object NativeM1CoreProof {
     const val EPUB_SHA = "35efc3246026578c8f56ea227964bb05a5d7cd8d49ee0f7794221f9ab3a4481e"
     val CORE_PIN: String = BuildConfig.PINNED_CORE_COMMIT
-    const val LAYOUT = "reader-sqlite-47-remote"
+    const val LAYOUT = "reader-sqlite-50-remote"
     const val OTHER_SOURCE = "fixture-second-source"
     const val OTHER_CHAPTER = 3L
     const val OTHER_SCALAR = 19L
@@ -47,13 +47,13 @@ internal object NativeM1CoreProof {
         check(runtime.observed.observation.freshStorage == fresh)
         check(!runtime.admitted.observation.freshStorage && !runtime.admitted.observation.requiresMigration)
         val layout = requireNotNull(runtime.admitted.observation.layout)
-        check(layout.layoutId == LAYOUT && layout.schemaVersion == 47u)
+        check(layout.layoutId == LAYOUT && layout.schemaVersion == 50u)
         check(requireNotNull(layout.databaseIdentity).length == 64)
         val info = runtime.info
-        check(info.sqliteUserVersion == 47L && info.buildIdentity.gitCommit == CORE_PIN && !info.buildIdentity.gitDirty)
+        check(info.sqliteUserVersion == 50L && info.buildIdentity.gitCommit == CORE_PIN && !info.buildIdentity.gitDirty)
         val storage = requireNotNull(info.storageFormat)
         val flags = requireNotNull(storage.capabilities)
-        check(storage.format == CoreStorageFormatInfoFormat.LIBRARY47)
+        check(storage.format == CoreStorageFormatInfoFormat.LIBRARY50)
         check(flags.physicalBackup && flags.physicalRestore && flags.logicalRestoreRequiresCompleteCoverage)
         check(!flags.activeLibrarySync && !layout.syncLogReceipts)
         println("M1_STORAGE pid=${Process.myPid()} fresh=$fresh layout=${layout.layoutId}" +
@@ -92,7 +92,7 @@ internal object NativeM1CoreProof {
         val status = runtime.core.call(ReaderM1.runtimeStatus, RuntimeStatusParams(includeCapacity = true))
         check(status.capacity?.current?.pendingDeliveryCount == 0L)
         check(publications.get() == 0)
-        check(runtime.core.call(ReaderM1.coreInfo, EmptyParams()).sqliteUserVersion == 47L)
+        check(runtime.core.call(ReaderM1.coreInfo, EmptyParams()).sqliteUserVersion == 50L)
         println("M1_LATE_ACK pid=${Process.myPid()} request=${save.identity.requestId} runtime=${save.identity.runtimeId}" +
             " scalar=${terminal.chapterOffset} priorPagePublications=0 pendingDelivery=0 subsequentRequest=ok")
         return terminal

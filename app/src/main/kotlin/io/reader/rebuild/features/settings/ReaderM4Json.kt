@@ -1,5 +1,9 @@
 package io.reader.rebuild.features.settings
 
+import com.reader.core.protocol.M4RuntimeStorageBackupCreateDataFormat
+import com.reader.core.protocol.M4RuntimeStorageBackupCreateDataSchemaUserVersion
+import com.reader.core.protocol.M4RuntimeStorageBackupRestoreDataFormat
+import com.reader.core.protocol.M4RuntimeStorageBackupRestoreDataSchemaUserVersion
 import kotlinx.serialization.json.JsonElement
 import org.json.JSONArray
 import org.json.JSONObject
@@ -288,14 +292,25 @@ internal object ReaderM4Json {
         return status
     }
 
+    fun isSupportedBackupStorage(formatWire: String, schemaUserVersion: Long): Boolean {
+        val format = M4RuntimeStorageBackupCreateDataFormat.fromWire(formatWire) ?: return false
+        val version = M4RuntimeStorageBackupCreateDataSchemaUserVersion.entries
+            .firstOrNull { it.wireValue == schemaUserVersion } ?: return false
+        return M4RuntimeStorageBackupRestoreDataFormat.fromWire(formatWire) != null &&
+            M4RuntimeStorageBackupRestoreDataSchemaUserVersion.entries.any { it.wireValue == schemaUserVersion } &&
+            format.wireValue == "library${version.wireValue}"
+    }
+
     fun parseBackup(value: JSONObject): Pair<String, String> {
         requireOnly(value, setOf("backupId", "sha256", "bytes", "format", "schemaUserVersion"))
         val id = requireString(value, "backupId", 32, 32)
         if (!READER_M4_BACKUP_ID.matches(id)) throw ReaderM4ValidationException("BACKUP_ID")
         val sha = requireHash(value, "sha256")
         requireLong(value, "bytes", 1, Long.MAX_VALUE)
-        if (requireString(value, "format", 1, 16) != "library47" ||
-            requireInt(value, "schemaUserVersion") != 47) {
+        if (!isSupportedBackupStorage(
+                requireString(value, "format", 1, 16),
+                requireLong(value, "schemaUserVersion", 1, Long.MAX_VALUE),
+            )) {
             throw ReaderM4ValidationException("BACKUP_FORMAT")
         }
         return id to sha
@@ -309,8 +324,10 @@ internal object ReaderM4Json {
         if (optionalBoolean(value, "restored") != true ||
             requireString(value, "backupId", 32, 32) != expectedId ||
             requireHash(value, "sha256") != expectedSha256 ||
-            requireString(value, "format", 1, 16) != "library47" ||
-            requireInt(value, "schemaUserVersion") != 47) {
+            !isSupportedBackupStorage(
+                requireString(value, "format", 1, 16),
+                requireLong(value, "schemaUserVersion", 1, Long.MAX_VALUE),
+            )) {
             throw ReaderM4ValidationException("ROLLBACK_RECEIPT")
         }
         requireLong(value, "revokedResourceGrants", 0, Long.MAX_VALUE)

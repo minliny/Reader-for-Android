@@ -114,7 +114,7 @@ phase() {
         $1 == "M4_NATIVE_TARGET" {
             seen = 1
             if ($4 != "package=" target || $5 != "abi64=true" || $6 != "abi=1" ||
-                $7 != "core=" core || $8 != "dirty=false" || $9 != "storage=library47" ||
+                $7 != "core=" core || $8 != "dirty=false" || $9 != "storage=library50" ||
                 $10 != "physicalBackup=true" || $11 != "physicalRestore=true") mismatch = 1
         }
         END { exit (!seen || mismatch) }

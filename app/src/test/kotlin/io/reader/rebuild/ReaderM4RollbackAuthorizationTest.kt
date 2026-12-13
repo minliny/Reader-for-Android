@@ -18,8 +18,13 @@ import com.reader.core.protocol.M4LibraryPackageRestoreStatusParams
 import com.reader.core.protocol.M4LibraryResourceRestoreData
 import com.reader.core.protocol.M4LibraryResourceRestoreStatusParams
 import com.reader.core.protocol.M4RuntimeStorageBackupCreateData
+import com.reader.core.protocol.M4RuntimeStorageBackupCreateDataFormat
+import com.reader.core.protocol.M4RuntimeStorageBackupCreateDataSchemaUserVersion
 import com.reader.core.protocol.M4RuntimeStorageBackupRestoreData
+import com.reader.core.protocol.M4RuntimeStorageBackupRestoreDataFormat
+import com.reader.core.protocol.M4RuntimeStorageBackupRestoreDataSchemaUserVersion
 import com.reader.core.protocol.M4RuntimeStorageBackupRestoreParams
+import io.reader.rebuild.features.settings.AndroidReaderM4LiveDbObserver
 import io.reader.rebuild.features.settings.READER_M4_LEGACY_ROLLBACK_BLOCKED
 import io.reader.rebuild.features.settings.READER_M4_ROLLBACK_AUTHORIZATION_REQUIRED
 import io.reader.rebuild.features.settings.READER_M4_ROLLBACK_LIVE_DB_CHANGED
@@ -38,6 +43,8 @@ import io.reader.rebuild.features.settings.ReaderM4RestoreService
 import io.reader.rebuild.features.settings.ReaderM4RollbackKind
 import io.reader.rebuild.features.settings.ReaderM4Transport
 import io.reader.rebuild.features.settings.ReaderM4ValidationException
+import io.reader.rebuild.host.storage.LibraryRuntime
+import io.reader.rebuild.host.system.SystemSurfaceHost
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -67,7 +74,8 @@ class ReaderM4RollbackAuthorizationTest {
                 M4RuntimeStorageBackupRestoreData(
                     backupId = params.backupId,
                     sha256 = params.expectedSha256,
-                    schemaUserVersion = 47,
+                    format = M4RuntimeStorageBackupRestoreDataFormat.LIBRARY50,
+                    schemaUserVersion = M4RuntimeStorageBackupRestoreDataSchemaUserVersion.V50,
                     restored = true,
                     revokedResourceGrants = 0,
                     resourceEvidenceRequiringValidation = 0,
@@ -216,6 +224,69 @@ class ReaderM4RollbackAuthorizationTest {
         assertEquals(0, transport.backupRestoreCalls)
     }
 
+    @Test
+    fun legacyJournalWriteGenerationMismatchWithCoreLiveProofRejectsRollback(): Unit = runBlocking {
+        val dbDir = temporary.newFolder("real-live-proof-library")
+        val journalDirectory = temporary.newFolder("legacy-gen-journal")
+        val runtime = LibraryRuntime.open(dbDir, SystemSurfaceHost()) { throw it }
+        try {
+            val coreProof = AndroidReaderM4LiveDbObserver.observe(dbDir)
+            val legacyStyleJournalProof = coreProof.copy(
+                writeGeneration = "0:${"0".repeat(64)}",
+            )
+            val transport = AuthFakeTransport()
+            val store = ReaderM4RestoreJournalStore(journalDirectory)
+            store.write(
+                ReaderM4RestoreJournal(
+                    operationId = "quarantined-v1-${UUID.randomUUID()}",
+                    packageSha256 = "a".repeat(64),
+                    rollbackBackupId = "b".repeat(32),
+                    rollbackBackupSha256 = "c".repeat(64),
+                    phase = ReaderM4RestorePhase.FAILED,
+                    createdAtUnixMillis = 1,
+                    rollbackKind = ReaderM4RollbackKind.PHYSICAL,
+                    rollbackLiveDb = legacyStyleJournalProof,
+                    failureCode = "IO_ERROR",
+                ),
+            )
+            val service = ReaderM4RestoreService(
+                dataDirectory = dbDir,
+                appCacheDirectory = temporary.newFolder(),
+                journalDirectory = journalDirectory,
+                originalsDirectory = temporary.newFolder(),
+                bridge = object : ReaderM4NativeBridge {
+                    override fun exportLibraryReadOnlyBytes(dataDirectory: String, password: String): ByteArray =
+                        error("not used")
+
+                    override fun libraryBackupIdentity(dataDirectory: String): String =
+                        error("not used")
+                },
+                transport = transport,
+            )
+
+            val failure = assertThrows(ReaderM4ValidationException::class.java) {
+                runBlocking { service.rollbackExplicit(legacyStyleJournalProof, "password") }
+            }
+            assertEquals(READER_M4_ROLLBACK_LIVE_DB_CHANGED, failure.message)
+            assertEquals(0, transport.backupRestoreCalls)
+            assertEquals(ReaderM4RestorePhase.FAILED, store.read()?.phase)
+            assertEquals(coreProof, service.observeLiveDatabase())
+        } finally {
+            runtime.close()
+        }
+    }
+
+    @Test
+    fun backupFormatAndSchemaVersionMustAlignAcrossSupportedVersions() {
+        assertTrue(ReaderM4Json.isSupportedBackupStorage("library47", 47L))
+        assertTrue(ReaderM4Json.isSupportedBackupStorage("library48", 48L))
+        assertTrue(ReaderM4Json.isSupportedBackupStorage("library49", 49L))
+        assertTrue(ReaderM4Json.isSupportedBackupStorage("library50", 50L))
+        assertFalse(ReaderM4Json.isSupportedBackupStorage("library47", 50L))
+        assertFalse(ReaderM4Json.isSupportedBackupStorage("library50", 47L))
+        assertFalse(ReaderM4Json.isSupportedBackupStorage("legacy", 50L))
+    }
+
     private fun createService(
         journalDirectory: File,
         transport: ReaderM4Transport,
@@ -317,7 +388,7 @@ private class AuthFakeTransport : ReaderM4Transport {
         buildIdentity = CoreBuildIdentity(1, "a".repeat(64), "test", false, "b".repeat(64), "c".repeat(64), "release"),
         capabilities = emptyList(),
         storageFormat = CoreStorageFormatInfo(
-            format = CoreStorageFormatInfoFormat.LIBRARY47,
+            format = CoreStorageFormatInfoFormat.LIBRARY50,
             portableSnapshotSupported = true,
             capabilities = CoreStorageCapabilities(
                 logicalExport = true,
@@ -337,7 +408,8 @@ private class AuthFakeTransport : ReaderM4Transport {
     override suspend fun backupCreate() = M4RuntimeStorageBackupCreateData(
         backupId = "b".repeat(32),
         sha256 = "c".repeat(64),
-        schemaUserVersion = 47,
+        format = M4RuntimeStorageBackupCreateDataFormat.LIBRARY50,
+        schemaUserVersion = M4RuntimeStorageBackupCreateDataSchemaUserVersion.V50,
         bytes = 1,
     )
     override suspend fun backupRestore(params: M4RuntimeStorageBackupRestoreParams): M4RuntimeStorageBackupRestoreData {

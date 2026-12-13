@@ -462,7 +462,8 @@ internal class ReaderM4RestoreService(
         }
         if (backup != null) {
             if (!READER_M4_BACKUP_ID.matches(backup.backupId) || !READER_M4_HASH.matches(backup.sha256) ||
-                backup.format.wireValue != "library47" || backup.schemaUserVersion != 47L || backup.bytes <= 0) {
+                !ReaderM4Json.isSupportedBackupStorage(backup.format.wireValue, backup.schemaUserVersion.wireValue) ||
+                backup.bytes <= 0) {
                 throw ReaderM4ValidationException("BACKUP_RECEIPT")
             }
             return RollbackPoint(ReaderM4RollbackKind.PHYSICAL, backup.backupId, backup.sha256)
@@ -492,8 +493,8 @@ internal class ReaderM4RestoreService(
             expectedSha256 = journal.rollbackBackupSha256,
         ))
         if (!restored.restored || restored.backupId != journal.rollbackBackupId ||
-            restored.sha256 != journal.rollbackBackupSha256 || restored.format.wireValue != "library47" ||
-            restored.schemaUserVersion != 47L) {
+            restored.sha256 != journal.rollbackBackupSha256 ||
+            !ReaderM4Json.isSupportedBackupStorage(restored.format.wireValue, restored.schemaUserVersion.wireValue)) {
             throw ReaderM4ValidationException("ROLLBACK_RECEIPT")
         }
         return ReaderM4RollbackResourceEvidence(
