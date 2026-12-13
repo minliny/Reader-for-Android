@@ -368,5 +368,3 @@ private fun ReaderProduct(
         }
     }
 }
-
-private fun BookReference.isManga(): Boolean = kind?.lowercase() in setOf("manga", "comic", "漫画")

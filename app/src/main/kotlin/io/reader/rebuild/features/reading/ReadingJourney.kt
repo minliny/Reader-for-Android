@@ -120,6 +120,16 @@ internal class ReadingJourney(
             tocUrl = book.tocUrl, variables = book.variables))
     }
 
+    suspend fun cachedDirectoryEntries(book: BookReference): List<DirectoryEntry> =
+        if (book.local) {
+            val toc = core.call(ReaderM1.localBookToc, LocalBookTocParams(book.bookId))
+            check(toc.bookId == book.bookId && toc.sourceId == book.sourceId)
+            toc.toc.filter { it.url.isNotBlank() || it.title.isNotBlank() }
+                .map { DirectoryEntry(it.index, it.displayTitle ?: it.title) }
+        } else {
+            online.cachedDirectory(OnlineBookKey(book.sourceId, book.bookId))?.let(::entries).orEmpty()
+        }
+
     suspend fun refreshDirectory(book: BookReference): List<DirectoryEntry> = gate.withLock {
         val previous = current?.online
         val refreshed = directory(book, refresh = true)

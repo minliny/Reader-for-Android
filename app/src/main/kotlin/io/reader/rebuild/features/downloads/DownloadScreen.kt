@@ -85,6 +85,10 @@ internal fun DownloadScreen(
     }
 
     fun launchPrefetch(book: BookReference, range: List<Long>) {
+        if (book.isManga()) {
+            onFeedback("download.manga", "当前版本暂不支持漫画离线下载")
+            return
+        }
         action("download.start", "下载未完成，请核对原任务") {
             val operation = coordinator.begin(M2CacheBookPrefetchParams(sourceId = book.sourceId, bookId = book.bookId,
                 chapterRange = range, contentKind = M2CacheBookPrefetchParamsContentKind.TEXT))
@@ -112,7 +116,9 @@ internal fun DownloadScreen(
             try {
                 val original = coordinator.pendingPrefetches()
                 val refs = if (scoped != null) listOf(scoped) else {
-                    val listed = shelfBooks ?: shelf.list().filterNot { it.sourceId == "local" }.map(::BookReference)
+                    val listed = shelfBooks ?: shelf.list().filterNot { it.sourceId == "local" }
+                        .map(::BookReference)
+                        .filterNot(BookReference::isManga)
                         .also { shelfBooks = it }
                     listed + original.filter { item -> listed.none { it.sourceId == item.sourceId && it.bookId == item.bookId } }
                         .map { BookReference(it.sourceId, it.bookId, it.bookId.substringAfterLast('/').ifBlank { "在线书籍" }) }
@@ -183,7 +189,9 @@ internal fun DownloadScreen(
             state = page, expandedByDefault = scoped != null, canClean = (cached?.cleanableBytes ?: 0) > 0,
             onStart = { row -> row.startRange?.let { launchPrefetch(row.book, it) } },
             onControl = { row, chapter, control ->
-                action("download.control", "暂时无法确认${control.title}结果") {
+                if (control == DownloadAction.RESUME && row.book.isManga()) {
+                    onFeedback("download.manga", "当前版本暂不支持漫画离线下载")
+                } else action("download.control", "暂时无法确认${control.title}结果") {
                     val params = M2CacheDownloadTaskParams(row.book.sourceId, row.book.bookId, chapter.chapterIndex)
                     when (control) {
                         DownloadAction.PAUSE -> coordinator.pause(params)

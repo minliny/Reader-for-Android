@@ -51,10 +51,19 @@ internal data class DownloadRow(
     val key get() = "${book.sourceId}\u0000${book.bookId}"
     val startRange: List<Long>?
         get() {
-            if (working || recovering) return null
+            if (working || recovering || book.isManga()) return null
             val chapters = status?.chapters.orEmpty().filter {
                 it.navigable != false && it.state in startable
             }.sortedBy(M2CacheChapterStatusData::chapterIndex)
+            val preferred = chapters.filter { it.state != M2CacheChapterState.FAILED }
+            return contiguousRange(if (preferred.isNotEmpty()) preferred else chapters)
+        }
+
+    companion object {
+        private val startable = setOf(M2CacheChapterState.MISSING, M2CacheChapterState.CACHED,
+            M2CacheChapterState.FAILED, M2CacheChapterState.CANCELLED)
+
+        private fun contiguousRange(chapters: List<M2CacheChapterStatusData>): List<Long>? {
             val first = chapters.firstOrNull()?.chapterIndex ?: return null
             var limit = first + 1
             for (chapter in chapters.drop(1)) {
@@ -63,10 +72,6 @@ internal data class DownloadRow(
             }
             return listOf(first, limit)
         }
-
-    companion object {
-        private val startable = setOf(M2CacheChapterState.MISSING, M2CacheChapterState.CACHED,
-            M2CacheChapterState.FAILED, M2CacheChapterState.CANCELLED)
     }
 }
 

@@ -56,7 +56,7 @@ internal fun SearchScreen(coordinator: SearchCoordinator, sources: suspend () ->
     val books = results.flatMap { settled ->
         val data = settled.result.getOrNull()
         if (data == null || data.contentKind == M2BookSearchDataContentKind.AUDIO) emptyList()
-        else data.books.map { BookReference(data.sourceId, it, sourceNames[data.sourceId]) }
+        else data.books.map { BookReference(data.sourceId, it, sourceNames[data.sourceId], data.contentKind) }
     }.distinctBy { it.key }
     SearchContent(query, history, books, running, stopped, { query = it }, ::dispatch, {
         coordinator.stopDisplaying()
