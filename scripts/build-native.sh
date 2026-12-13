@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-workspace=$(cd "$root/../.." && pwd)
 core_pin=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["core"])' "$root/pins.json")
 core=${READER_CORE_SOURCE:-$root/.build/core-source/$core_pin}
 mode=${2:-android}
@@ -9,6 +8,11 @@ default_output="$root/.build/native-m3"
 [[ "$mode" != host ]] || default_output="$root/.build/native-m3-host"
 output=${1:-$default_output}
 if [[ -z ${READER_CORE_SOURCE:-} && ! -e "$core/.git" ]]; then
+  workspace=$root
+  while [[ "$workspace" != / && ! -d "$workspace/Reader-Core" ]]; do
+    workspace=$(dirname "$workspace")
+  done
+  [[ -d "$workspace/Reader-Core" ]] || { echo "Missing Reader-Core workspace root from $root" >&2; exit 2; }
   mkdir -p "$(dirname "$core")"
   git clone --quiet --shared --no-checkout "$workspace/Reader-Core" "$core"
   git -C "$core" checkout --quiet --detach "$core_pin"
@@ -16,7 +20,7 @@ if [[ -z ${READER_CORE_SOURCE:-} && ! -e "$core/.git" ]]; then
 fi
 [[ $(git -C "$core" rev-parse HEAD) == "$core_pin" ]]
 [[ -z $(git -C "$core" status --porcelain) ]]
-mkdir -p "$output" "$root/.build/cargo"
+mkdir -p "$output"
 output=$(cd "$output" && pwd)
 [[ "$mode" == android || "$mode" == host ]]
 if [[ "$mode" == android ]]; then
@@ -27,7 +31,9 @@ set -x
 cd "$core"
 : "${JAVA_HOME:=/opt/homebrew/opt/openjdk@17}"
 export JAVA_HOME PATH="$JAVA_HOME/bin:$PATH"
-export CARGO_TARGET_DIR="${READER_CARGO_TARGET_DIR:-$root/.build/cargo}" CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS="${READER_CARGO_BUILD_JOBS:-3}"
+cargo_target_dir=${READER_CARGO_TARGET_DIR:-${CARGO_TARGET_DIR:-$(node "$core/scripts/lib/cargo-target-dir.mjs" --json "$core" "$root/.build/cargo" | python3 -c 'import json,sys; print(json.load(sys.stdin)["targetDir"])')}}
+mkdir -p "$cargo_target_dir"
+export CARGO_TARGET_DIR="$cargo_target_dir" CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS="${READER_CARGO_BUILD_JOBS:-3}"
 export READER_CORE_BUILD_INPUT_SNAPSHOT="$output/core-inputs-$mode.json"
 export READER_CORE_BUILD_IDENTITY_OUTPUT="$output/core-identity-$mode.json"
 node scripts/build-input-snapshot.mjs capture "$READER_CORE_BUILD_INPUT_SNAPSHOT"
@@ -56,7 +62,7 @@ else
   "$readelf" --dyn-syms -W "$lib" \
     | awk '/Java_com_reader_core_NativeCoreBridge_/ {print $NF}' \
     | sort -u > "$output/jni-exports.txt"
-  [[ $(wc -l < "$output/jni-exports.txt" | tr -d ' ') == 26 ]]
+  [[ $(wc -l < "$output/jni-exports.txt" | tr -d ' ') == 27 ]]
   shasum -a 256 "$lib"
 fi
 node scripts/build-input-snapshot.mjs verify "$READER_CORE_BUILD_INPUT_SNAPSHOT"

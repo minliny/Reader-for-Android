@@ -394,7 +394,7 @@ class NativeM2JourneyTest {
             try {
                 check(runtime.info.buildIdentity.gitCommit == BuildConfig.PINNED_CORE_COMMIT)
                 val layout = requireNotNull(runtime.admitted.observation.layout)
-                check(runtime.info.sqliteUserVersion == 47L && layout.layoutId == "reader-sqlite-47-remote")
+                check(runtime.info.sqliteUserVersion == 50L && layout.layoutId == "reader-sqlite-50-remote")
                 println("M2_NATIVE_TARGET pid=${Process.myPid()} api=${Build.VERSION.SDK_INT} pageSize=${Os.sysconf(OsConstants._SC_PAGESIZE)}" +
                     " webView=${WebView.getCurrentWebViewPackage()?.versionName} layout=${layout.layoutId}")
                 try {

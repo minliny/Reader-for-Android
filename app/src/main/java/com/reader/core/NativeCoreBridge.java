@@ -21,6 +21,8 @@ public final class NativeCoreBridge {
     public static final int MAX_LIBRARY_EXPORT_PASSWORD_BYTES = 1024;
     /** `rc_library_backup_identity_v1` output bound. */
     public static final int MAX_LIBRARY_BACKUP_IDENTITY_OUTPUT_BYTES = 64 * 1024;
+    /** `rc_library_live_database_proof_v1` output bound. */
+    public static final int MAX_LIBRARY_LIVE_DATABASE_PROOF_OUTPUT_BYTES = 64 * 1024;
 
     static {
         System.loadLibrary("reader_core_jni");
@@ -140,6 +142,17 @@ public final class NativeCoreBridge {
     public static String libraryBackupIdentity(String dataDirectory) {
         byte[] directory = absolutePathUtf8(dataDirectory, "dataDirectory", MAX_STORAGE_PROBE_DIRECTORY_BYTES);
         return new String(nativeLibraryBackupIdentity(directory), StandardCharsets.UTF_8);
+    }
+
+    /** Read-only live database identity and logical write-generation proof bytes. */
+    public static byte[] libraryLiveDatabaseProofBytes(String dataDirectory) {
+        byte[] directory = absolutePathUtf8(dataDirectory, "dataDirectory", MAX_STORAGE_PROBE_DIRECTORY_BYTES);
+        return nativeLibraryLiveDatabaseProof(directory);
+    }
+
+    /** Read-only live database identity and logical write-generation proof. */
+    public static String libraryLiveDatabaseProof(String dataDirectory) {
+        return new String(libraryLiveDatabaseProofBytes(dataDirectory), StandardCharsets.UTF_8);
     }
 
     private static byte[] assetPathUtf8(String value, String field) {
@@ -299,6 +312,8 @@ public final class NativeCoreBridge {
             byte[] dataDirectoryUtf8, byte[] passwordUtf8);
 
     private static native byte[] nativeLibraryBackupIdentity(byte[] dataDirectoryUtf8);
+
+    private static native byte[] nativeLibraryLiveDatabaseProof(byte[] dataDirectoryUtf8);
 
     private static native byte[] nativeReadPreparedEntry(long handle, byte[] paramsJsonUtf8);
 

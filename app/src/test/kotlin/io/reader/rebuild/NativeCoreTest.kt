@@ -13,6 +13,7 @@ import io.reader.rebuild.features.reading.OnlineReadingCoordinator
 import io.reader.rebuild.features.reading.ReadingJourney
 import io.reader.rebuild.features.reading.SourceSwitchCoordinator
 import io.reader.rebuild.features.reading.ReadingSessionCoordinator
+import io.reader.rebuild.features.settings.AndroidReaderM4LiveDbObserver
 import io.reader.rebuild.host.storage.AuthorizedDocument
 import io.reader.rebuild.host.storage.FileAndAssetHost
 import io.reader.rebuild.host.storage.LibraryRuntime
@@ -89,8 +90,10 @@ class NativeCoreTest {
         val cases = ReaderProtocolJson.decodeFromString<Lifecycle>(File(hostFixtures, "reading-lifecycle.json").readText())
         val scalarFixture = ReaderProtocolJson.decodeFromString<ScalarSelection>(File(hostFixtures, "scalar-selection.json").readText())
         val proof = try {
-            check(layout.layoutId == "reader-sqlite-47-remote")
-            verifyCapabilities(library, 47)
+            check(layout.layoutId == "reader-sqlite-50-remote")
+            verifyCapabilities(library, 50)
+            val initialLiveProof = AndroidReaderM4LiveDbObserver.observe(db)
+            check(initialLiveProof.databaseIdentity == layout.databaseIdentity)
             val imports = LocalImportCoordinator(library.core, files)
             val receipt = imports.import(source(txtFixture))
             check(receipt.created && receipt.sourceId == cases.localSourceId)
@@ -129,7 +132,8 @@ class NativeCoreTest {
             check(terminal.stored && terminal.chapterOffset == scalar && oldPage.get() == 0)
             val status = library.core.call(ReaderM1.runtimeStatus, RuntimeStatusParams(includeCapacity = true))
             check(status.capacity?.current?.pendingDeliveryCount == 0L)
-            check(library.core.call(ReaderM1.coreInfo, EmptyParams()).sqliteUserVersion == 47L)
+            check(library.core.call(ReaderM1.coreInfo, EmptyParams()).sqliteUserVersion == 50L)
+            check(AndroidReaderM4LiveDbObserver.observe(db) != initialLiveProof)
             val base = TextReadingProgressUpdateParams(bookId = receipt.bookId, sourceId = cases.localSourceId,
                 chapterIndex = 0, chapterOffset = scalar + 1, chapterProgress = 0.3,
                 expectedProgressRevision = requireNotNull(terminal.progressRevision),
@@ -169,7 +173,7 @@ class NativeCoreTest {
             check(reader.bookmarks(book).isEmpty())
             println("ANDROID_LOCAL_PRODUCT shelf=true directory=true bookmark=create,jump,delete scalar=$scalar")
             check(errors.isEmpty()) { errors.toString() }
-            println("PASS fresh Library47 variant=${layout.layoutId} source=local scalar=$scalar second=${other.chapterOffset} " +
+            println("PASS fresh Library50 variant=${layout.layoutId} source=local scalar=$scalar second=${other.chapterOffset} " +
                 "conflicts=3 write=${save.identity} stalePage=${oldPage.get()} pendingDelivery=0 duplicate=preserved")
             ColdProof(receipt.bookId, original, scalar, 0, layout.layoutId, requireNotNull(layout.databaseIdentity))
         } finally {
@@ -202,7 +206,10 @@ class NativeCoreTest {
             val reader = ReadingSessionCoordinator(old, files)
             val saved = reader.save(reader.text(shelf.bookId, 0), 5).await()
             check(saved.stored)
-            ColdProof(shelf.bookId, FileAndAssetHost.sha256(txtFixture), 5, 0, layout.layoutId, requireNotNull(layout.databaseIdentity))
+            val after = requireNotNull(ReaderStorageProbe.read(db.absolutePath).observation.layout)
+            check(after.schemaVersion == 50u && after.layoutId == "reader-sqlite-50-remote")
+            check(after.databaseIdentity == layout.databaseIdentity)
+            ColdProof(shelf.bookId, FileAndAssetHost.sha256(txtFixture), 5, 0, after.layoutId, requireNotNull(after.databaseIdentity))
         } finally { old.close() }
         processCold(home, db, proof)
     }
@@ -282,7 +289,7 @@ private fun verifyCapabilities(library: LibraryRuntime, version: Long) {
     check(library.info.buildIdentity.gitCommit == CORE_PIN && !library.info.buildIdentity.gitDirty)
     val storage = requireNotNull(library.info.storageFormat)
     val flags = requireNotNull(storage.capabilities)
-    check(library.info.sqliteUserVersion == version && storage.format == CoreStorageFormatInfoFormat.LIBRARY47)
+    check(library.info.sqliteUserVersion == version && storage.format == CoreStorageFormatInfoFormat.LIBRARY50)
     check(flags.physicalBackup && flags.physicalRestore && flags.logicalRestoreRequiresCompleteCoverage)
     check(flags.activeLibrarySync == library.admitted.observation.layout!!.syncLogReceipts)
 }
@@ -293,7 +300,7 @@ internal object ColdReader {
         val proof = ReaderProtocolJson.decodeFromString<ColdProof>(args[2])
         val library = LibraryRuntime.open(File(args[1]), SystemSurfaceHost()) { throw it }
         try {
-            verifyCapabilities(library, 47)
+            verifyCapabilities(library, 50)
             val layout = requireNotNull(library.observed.observation.layout)
             check(!library.observed.observation.freshStorage && layout.layoutId == proof.layout && layout.databaseIdentity == proof.identity)
             val files = FileAndAssetHost(File(args[0]))

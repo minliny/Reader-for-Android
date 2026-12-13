@@ -1,14 +1,14 @@
 // GENERATED FILE — DO NOT EDIT.
 // Generator: scripts/generate-protocol-bindings.mjs
 // Inputs and SHA-256 fingerprints:
-//   protocol/reader-command.schema.json  163803aec8e4950c75a7f1d214f3724d296ee782c9395e20391e0015a5cd774b
-//   protocol/reader-event.schema.json  2cc92bfb38e2f1505288fb52a26bd81bb7ad08fa73236a58af173670168c64aa
-//   protocol/reader-runtime-config.schema.json  7f80c3a548f71ab2b5d4415af83579f03c725cb0bec0fc72a1e7dc6e91368afa
+//   protocol/reader-command.schema.json  17f5aa36744c079ded5d999c84218908e4bc1a67c222f326c369dd645cac74fb
+//   protocol/reader-event.schema.json  3d32f95f2835f8fc1a45a68541284abf2a055ab7724765ec4bca3084a85af89e
+//   protocol/reader-runtime-config.schema.json  25a1d92ed101ee6710c23577a4e560f3e2af07f0edf811600d95d7ef538c5239
 //   protocol/reader-m2-bindings.schema.json  c0b186444af2c1e8facaa385f27393d66e6a573be1d1399ba86831be93b339aa
 //   protocol/reader-m2-host.schema.json  f74615cd4fa59a1d5b284f36cc958fa05c55432e9d9d773a1540c2114de4ea98
 //   protocol/reader-m2-sources.schema.json  9c18d4b3f6f9d69fa1bfbc2652afca6d247b1f4660dce8a9afc766d041786e60
 //   protocol/reader-m2-source-receipts.schema.json  ec7eb3696e653992272bd7cbf8117fa525704a73ec384e2183dbec716aa786cc
-//   protocol/reader-m2-search.schema.json  64f69b9b22522f5af679db85e0510f7779cffcfddbd294b7c52408bde5accd81
+//   protocol/reader-m2-search.schema.json  05504c32457fe81ce8f5ce9f387d5e83352b8be67451c44601cfe3545e5d9972
 //   protocol/reader-m2-download.schema.json  ad1dcd655280eff33ad53c099fa5a8d4a670e76306f0472243465408cf108554
 //   protocol/reader-m2-reading.schema.json  fbb56ca5ca79008b89175303053b185366a23aa0f25cd58b4c8f9374418b554d
 //   protocol/reader-m3-bindings.schema.json  57bab07360efa8c8d4b8034ac250d50e3da30058256c7c83d6c926a270ee5bc0
@@ -40,18 +40,6 @@ import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-
-@Serializable
-public data class M2CacheStorageImageChapter(
-    public val sourceId: String,
-    public val bookId: String,
-    public val chapterIndex: Long,
-    public val contentBytes: Long,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    public val cachedAtSeconds: Long? = null,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    public val fileTokens: List<String>? = null,
-)
 
 /** Wire values of M2CacheStorageParamsContentScope. */
 @Serializable
@@ -433,6 +421,10 @@ public data class M2BookSearchParams(
     public val keyword: String? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     public val page: Long? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val pageReceipt: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val expectedSourceVersion: String? = null,
 )
 
 @Serializable
@@ -447,6 +439,8 @@ public data class M2BookSearchData(
     public val http: M2RemoteHttpDiagnosticsData? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     public val contentKind: M2BookSearchDataContentKind? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val pageReceipt: M2BookSearchPageReceiptData? = null,
 )
 
 @Serializable
@@ -507,6 +501,39 @@ public enum class M2BookSearchDataContentKind(public val wireValue: String) {
             values().associateBy(M2BookSearchDataContentKind::wireValue)
         /** Returns null for a wire value outside the frozen v1 schema. */
         public fun fromWire(value: String): M2BookSearchDataContentKind? = BY_WIRE[value]
+    }
+}
+
+@Serializable
+public data class M2BookSearchPageReceiptData(
+    public val sourceId: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val sourceVersion: String? = null,
+    public val query: String,
+    public val requestedPage: Long,
+    public val state: M2BookSearchPageReceiptDataState,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val nextPage: Long? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val requestFingerprint: String? = null,
+    public val responseFingerprint: String,
+    public val candidateFingerprint: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val reason: String? = null,
+)
+
+/** Wire values of M2BookSearchPageReceiptDataState. */
+@Serializable
+public enum class M2BookSearchPageReceiptDataState(public val wireValue: String) {
+    @SerialName("next") NEXT("next"),
+    @SerialName("end") END("end"),
+    @SerialName("unknown") UNKNOWN("unknown"),
+    ;
+    public companion object {
+        private val BY_WIRE: Map<String, M2BookSearchPageReceiptDataState> =
+            values().associateBy(M2BookSearchPageReceiptDataState::wireValue)
+        /** Returns null for a wire value outside the frozen v1 schema. */
+        public fun fromWire(value: String): M2BookSearchPageReceiptDataState? = BY_WIRE[value]
     }
 }
 

@@ -18,6 +18,8 @@ import com.reader.core.protocol.M4LibraryPackageRestoreStatusParams
 import com.reader.core.protocol.M4LibraryResourceRestoreData
 import com.reader.core.protocol.M4LibraryResourceRestoreStatusParams
 import com.reader.core.protocol.M4RuntimeStorageBackupCreateData
+import com.reader.core.protocol.M4RuntimeStorageBackupCreateDataFormat
+import com.reader.core.protocol.M4RuntimeStorageBackupCreateDataSchemaUserVersion
 import com.reader.core.protocol.M4RuntimeStorageBackupRestoreData
 import com.reader.core.protocol.M4RuntimeStorageBackupRestoreParams
 import com.reader.core.protocol.ReaderErrorCode
@@ -399,7 +401,8 @@ class ReaderM4PortableFallbackTest {
                 M4RuntimeStorageBackupCreateData(
                     backupId = "b".repeat(32),
                     sha256 = "c".repeat(64),
-                    schemaUserVersion = 47,
+                    format = M4RuntimeStorageBackupCreateDataFormat.LIBRARY47,
+                    schemaUserVersion = M4RuntimeStorageBackupCreateDataSchemaUserVersion.V47,
                     bytes = 1,
                 )
             }
@@ -635,7 +638,7 @@ private class FallbackTransport : ReaderM4Transport {
         ),
         capabilities = emptyList(),
         storageFormat = CoreStorageFormatInfo(
-            format = CoreStorageFormatInfoFormat.LIBRARY47,
+            format = CoreStorageFormatInfoFormat.LIBRARY50,
             portableSnapshotSupported = true,
             capabilities = CoreStorageCapabilities(
                 logicalExport = true,

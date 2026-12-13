@@ -28,7 +28,11 @@ import com.reader.core.protocol.M4LocalBookIntegrityReadability
 import com.reader.core.protocol.M4LocalBookOriginalData
 import com.reader.core.protocol.M4LocalBookOriginalExpectationData
 import com.reader.core.protocol.M4RuntimeStorageBackupCreateData
+import com.reader.core.protocol.M4RuntimeStorageBackupCreateDataFormat
+import com.reader.core.protocol.M4RuntimeStorageBackupCreateDataSchemaUserVersion
 import com.reader.core.protocol.M4RuntimeStorageBackupRestoreData
+import com.reader.core.protocol.M4RuntimeStorageBackupRestoreDataFormat
+import com.reader.core.protocol.M4RuntimeStorageBackupRestoreDataSchemaUserVersion
 import com.reader.core.protocol.M4RuntimeStorageBackupRestoreParams
 import com.reader.core.protocol.ReaderProtocolJson
 import io.reader.rebuild.features.settings.ReaderM4Files
@@ -427,7 +431,8 @@ class ReaderM4ContractTest {
                 M4RuntimeStorageBackupRestoreData(
                     backupId = params.backupId,
                     sha256 = params.expectedSha256,
-                    schemaUserVersion = 47,
+                    format = M4RuntimeStorageBackupRestoreDataFormat.LIBRARY50,
+                    schemaUserVersion = M4RuntimeStorageBackupRestoreDataSchemaUserVersion.V50,
                     restored = true,
                     revokedResourceGrants = 0,
                     resourceEvidenceRequiringValidation = 0,
@@ -457,7 +462,8 @@ class ReaderM4ContractTest {
                 M4RuntimeStorageBackupRestoreData(
                     backupId = params.backupId,
                     sha256 = params.expectedSha256,
-                    schemaUserVersion = 47,
+                    format = M4RuntimeStorageBackupRestoreDataFormat.LIBRARY50,
+                    schemaUserVersion = M4RuntimeStorageBackupRestoreDataSchemaUserVersion.V50,
                     restored = true,
                     revokedResourceGrants = 2,
                     resourceEvidenceRequiringValidation = 3,
@@ -488,7 +494,8 @@ class ReaderM4ContractTest {
                 M4RuntimeStorageBackupRestoreData(
                     backupId = params.backupId,
                     sha256 = params.expectedSha256,
-                    schemaUserVersion = 47,
+                    format = M4RuntimeStorageBackupRestoreDataFormat.LIBRARY50,
+                    schemaUserVersion = M4RuntimeStorageBackupRestoreDataSchemaUserVersion.V50,
                     restored = true,
                     revokedResourceGrants = 2,
                     resourceEvidenceRequiringValidation = 3,
@@ -538,7 +545,8 @@ class ReaderM4ContractTest {
                 M4RuntimeStorageBackupRestoreData(
                     backupId = params.backupId,
                     sha256 = params.expectedSha256,
-                    schemaUserVersion = 47,
+                    format = M4RuntimeStorageBackupRestoreDataFormat.LIBRARY50,
+                    schemaUserVersion = M4RuntimeStorageBackupRestoreDataSchemaUserVersion.V50,
                     restored = true,
                     revokedResourceGrants = 2,
                     resourceEvidenceRequiringValidation = 3,
@@ -711,7 +719,8 @@ class ReaderM4ContractTest {
             M4RuntimeStorageBackupCreateData(
                 backupId = "b".repeat(32),
                 sha256 = "c".repeat(64),
-                schemaUserVersion = 47,
+                format = M4RuntimeStorageBackupCreateDataFormat.LIBRARY50,
+                schemaUserVersion = M4RuntimeStorageBackupCreateDataSchemaUserVersion.V50,
                 bytes = 1,
             )
         }
@@ -722,7 +731,7 @@ class ReaderM4ContractTest {
         buildIdentity = CoreBuildIdentity(1, "a".repeat(64), "test", false, "b".repeat(64), "c".repeat(64), "release"),
         capabilities = emptyList(),
         storageFormat = CoreStorageFormatInfo(
-            format = CoreStorageFormatInfoFormat.LIBRARY47, portableSnapshotSupported = true,
+            format = CoreStorageFormatInfoFormat.LIBRARY50, portableSnapshotSupported = true,
             capabilities = CoreStorageCapabilities(
                 logicalExport = true, logicalRestore = true, legacyHostImport = true,
                 physicalBackup = true, physicalRestore = true, webdavConfigRestore = false,

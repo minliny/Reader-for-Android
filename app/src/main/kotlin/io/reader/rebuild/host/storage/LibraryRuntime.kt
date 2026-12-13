@@ -31,17 +31,24 @@ internal class LibraryRuntime private constructor(
                     val before = ReaderStorageProbe.read(path)
                     check(!before.observation.requiresMigration)
                     val core = CoreRuntimeActor.open(ReaderRuntimeConfig(
-                        dataDirectory = path, freshStorageFormat = ReaderFreshStorageFormat.LIBRARY47,
+                        dataDirectory = path, freshStorageFormat = ReaderFreshStorageFormat.LIBRARY50,
                     ), capabilities, report)
                     opened = core
                     val info = core.call(ReaderM1.coreInfo, EmptyParams())
                     val after = ReaderStorageProbe.read(path)
                     val layout = requireNotNull(after.observation.layout)
-                    check(!after.observation.freshStorage && layout.schemaVersion == 47u)
-                    check(info.sqliteUserVersion == 47L && info.storageFormat?.format == CoreStorageFormatInfoFormat.LIBRARY47)
+                    check(!after.observation.freshStorage &&
+                        layout.schemaVersion == 50u &&
+                        layout.layoutId == "reader-sqlite-50-remote")
+                    check(info.sqliteUserVersion == 50L &&
+                        info.storageFormat?.format == CoreStorageFormatInfoFormat.LIBRARY50)
                     val previous = before.observation.layout
-                    if (before.observation.freshStorage) check(layout.layoutId == "reader-sqlite-47-remote")
-                    else check(requireNotNull(previous).layoutId == layout.layoutId && previous.databaseIdentity == layout.databaseIdentity)
+                    if (!before.observation.freshStorage) {
+                        val existing = requireNotNull(previous)
+                        check(existing.schemaVersion in 47u..50u &&
+                            existing.layoutId == "reader-sqlite-${existing.schemaVersion}-remote" &&
+                            existing.databaseIdentity == layout.databaseIdentity)
+                    }
                     LibraryRuntime(directory.canonicalFile, core, before, after, info)
                 }
             } catch (failure: Throwable) {
