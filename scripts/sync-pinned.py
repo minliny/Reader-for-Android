@@ -12,7 +12,7 @@ WORKSPACE = next(
     (
         parent
         for parent in ROOT.parents
-        if all((parent / name).is_dir() for name in ('Reader-Core', 'Reader-UI', 'Reader-for-HarmonyOS'))
+        if all((parent / name).is_dir() for name in ('Reader-Core', 'Reader-UI'))
     ),
     ROOT.parents[0],
 )
