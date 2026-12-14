@@ -74,9 +74,9 @@ internal object HttpRequestBody {
         val writer = BoundedWriter(limit, "HTTP form request body exceeds byte budget")
         fields.forEachIndexed { index, (name, value) ->
             if (index > 0) writer.writeByte('&'.code)
-            writeFormEncoded(writer, encodeCoreText(name, charset, limit))
+            writeFormEncoded(writer, encodeCoreTextWithinBudget(name, charset, writer))
             writer.writeByte('='.code)
-            writeFormEncoded(writer, encodeCoreText(value, charset, limit))
+            writeFormEncoded(writer, encodeCoreTextWithinBudget(value, charset, writer))
         }
         return EncodedHttpBody(writer.toByteArray(), "application/x-www-form-urlencoded; charset=$charset")
     }
@@ -156,7 +156,7 @@ internal object HttpRequestBody {
         for ((name, value) in fields) {
             rejectUnsafeHeaderChars(name, "fieldName", rejectQuotes = true)
             writer.writeBytes("--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n".toByteArray(Charsets.UTF_8))
-            writer.writeBytes(encodeCoreText(value, charset, limit))
+            writer.writeBytes(encodeCoreTextWithinBudget(value, charset, writer))
             writer.writeBytes("\r\n".toByteArray(Charsets.UTF_8))
         }
         for (file in files) {
@@ -185,6 +185,13 @@ internal object HttpRequestBody {
         }
     }
 
+    private fun encodeCoreTextWithinBudget(text: String, charset: String, writer: BoundedWriter): ByteArray {
+        val remaining = writer.remaining()
+        if (text.isNotEmpty() && remaining <= 0L) throw invalidRequest(writer.overflowMessage)
+        val effectiveLimit = if (text.isEmpty()) maxOf(1L, remaining) else remaining
+        return encodeCoreText(text, charset, effectiveLimit)
+    }
+
     private fun encodeCoreText(text: String, charset: String, limit: Long): ByteArray =
         try {
             ReaderCoreRuntime.encodeText(text, charset, limit)
@@ -195,9 +202,11 @@ internal object HttpRequestBody {
     private fun invalidRequest(message: String): NetworkHostFailure =
         NetworkHostFailure.invalid(message, M2HostErrorPhase.REQUEST)
 
-    private class BoundedWriter(private val limit: Long, private val overflowMessage: String) {
+    private class BoundedWriter(private val limit: Long, val overflowMessage: String) {
         private val stream = ByteArrayOutputStream()
         private var count = 0L
+
+        fun remaining(): Long = limit - count
 
         fun writeByte(byte: Int) {
             if (count + 1 > limit) throw invalidRequest(overflowMessage)

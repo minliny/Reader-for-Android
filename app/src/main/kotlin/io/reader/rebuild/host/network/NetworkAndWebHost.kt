@@ -154,8 +154,11 @@ internal class NetworkAndWebHost(
         if (useCookies) logins?.push(session, jar)
     }
 
-    suspend fun fetch(params: M2HostHttpRequest): M2HostHttpResponse =
-        fetchRaw(params).toHttpResponse()
+    suspend fun fetch(params: M2HostHttpRequest): M2HostHttpResponse {
+        val raw = fetchRaw(params)
+        if (raw.status !in 200L..299L) throw NetworkHostFailure.http(raw.status.toInt())
+        return raw.toHttpResponse()
+    }
 
     suspend fun fetchRaw(params: M2HostHttpRequest): HttpRawResponse {
         val session = params.session?.id

@@ -30,6 +30,7 @@ import io.reader.rebuild.core.RequestIdentity
 import io.reader.rebuild.features.reading.OnlineReadingCoordinator
 import io.reader.rebuild.features.source.SourceManagementCoordinator
 import io.reader.rebuild.host.network.HTTP_BYTES
+import io.reader.rebuild.host.network.HttpRawResponse
 import io.reader.rebuild.host.network.HttpRequestBody
 import io.reader.rebuild.host.network.NetworkAndWebHost
 import io.reader.rebuild.host.network.NetworkHostFailure
@@ -62,6 +63,23 @@ class Wave3AHttpClientTest {
 
                 val unavailable = core.http(M2HostHttpRequest(url = fixture.origin + "/host/503"))
                 check(unavailable.status == 503L && unavailable.body == "controlled unavailable")
+
+                checkFetchRejected(network, fixture.origin + "/host/status/404", 404, responseAsset = true)
+                checkFetchRejected(network, fixture.origin + "/host/503", 503)
+
+                val emptyAsset = HttpRawResponse(
+                    status = 200L,
+                    headers = JsonObject(emptyMap()),
+                    finalUrl = fixture.origin + "/host/binary-png",
+                    requestCharset = null,
+                    contentType = "image/png",
+                    bodyBytes = ByteArray(0),
+                    responseAsset = true,
+                    session = null,
+                    redirects = emptyList(),
+                    cookies = emptyList(),
+                ).toHttpResponse()
+                check(emptyAsset.body == "" && emptyAsset.bodyBase64 == null)
 
                 val oversized503 = expectCoreFailure {
                     core.http(M2HostHttpRequest(url = fixture.origin + "/host/503-oversized"))
@@ -306,6 +324,45 @@ class Wave3AHttpClientTest {
                     })
                 }
                 checkInvalidBody(oversizedMultipart)
+
+                val tightFormOverflow = buildJsonObject {
+                    put("fields", buildJsonArray {
+                        add(buildJsonArray { add(JsonPrimitive("a")); add(JsonPrimitive("1234")) })
+                        add(buildJsonArray { add(JsonPrimitive("b")); add(JsonPrimitive("123456")) })
+                    })
+                }
+                checkInvalidBody(tightFormOverflow, limit = 12L)
+
+                val zeroRemainingForm = buildJsonObject {
+                    put("fields", buildJsonArray {
+                        add(buildJsonArray { add(JsonPrimitive("a")); add(JsonPrimitive("123")) })
+                        add(buildJsonArray { add(JsonPrimitive("b")); add(JsonPrimitive("x")) })
+                    })
+                }
+                checkInvalidBody(zeroRemainingForm, limit = 6L)
+
+                val trailingEmptyForm = HttpRequestBody.encode(
+                    buildJsonObject {
+                        put("fields", buildJsonArray {
+                            add(buildJsonArray { add(JsonPrimitive("ab")); add(JsonPrimitive("")) })
+                        })
+                    },
+                    "UTF-8",
+                    limit = 3L,
+                )
+                check(requireNotNull(trailingEmptyForm).bytes.decodeToString() == "ab=")
+
+                val tightMultipart = buildJsonObject {
+                    put("fields", buildJsonArray {
+                        add(buildJsonArray { add(JsonPrimitive("k")); add(JsonPrimitive("12345")) })
+                    })
+                    put("files", JsonArray(emptyList()))
+                }
+                val multipartFieldHeaderBytes =
+                    "--ReaderBoundary-12345678-1234-1234-1234-123456789012\r\nContent-Disposition: form-data; name=\"k\"\r\n\r\n"
+                        .toByteArray(Charsets.UTF_8).size.toLong()
+                checkInvalidBody(tightMultipart, limit = multipartFieldHeaderBytes)
+                checkInvalidBody(tightMultipart, limit = multipartFieldHeaderBytes + 2L)
             } finally {
                 closeM2(library, network)
                 home.deleteRecursively()
@@ -380,10 +437,23 @@ class Wave3AHttpClientTest {
         }
     }
 
-    private fun checkInvalidBody(body: kotlinx.serialization.json.JsonElement) {
-        val failure = runCatching { HttpRequestBody.encode(body, "UTF-8", HTTP_BYTES) }.exceptionOrNull()
+    private fun checkInvalidBody(body: kotlinx.serialization.json.JsonElement, limit: Long = HTTP_BYTES) {
+        val failure = runCatching { HttpRequestBody.encode(body, "UTF-8", limit) }.exceptionOrNull()
         check(failure is NetworkHostFailure && failure.code == M2HostErrorCode.INVALID_RESPONSE &&
             failure.phase == M2HostErrorPhase.REQUEST) { "Unexpected failure: $failure" }
+    }
+
+    private suspend fun checkFetchRejected(
+        network: NetworkAndWebHost,
+        url: String,
+        expectedStatus: Int,
+        responseAsset: Boolean = false,
+    ) {
+        val failure = runCatching {
+            network.fetch(M2HostHttpRequest(url = url, responseAsset = responseAsset))
+        }.exceptionOrNull()
+        check(failure is NetworkHostFailure && failure.code == M2HostErrorCode.HTTP_ERROR &&
+            failure.status == expectedStatus) { "Expected HTTP $expectedStatus rejection, got: $failure" }
     }
 
     private fun multipartWith(fieldName: String, filename: String, contentType: String, data: List<Int>): JsonObject =

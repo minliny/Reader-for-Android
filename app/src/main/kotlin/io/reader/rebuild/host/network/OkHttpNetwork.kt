@@ -86,7 +86,7 @@ internal data class HttpRawResponse(
 
     fun toHttpResponse(): M2HostHttpResponse {
         val (body, charsetName, bodyBase64) = if (isBinaryOrAsset()) {
-            Triple("", Charsets.UTF_8.name(), Base64.getEncoder().encodeToString(bodyBytes))
+            Triple("", Charsets.UTF_8.name(), if (bodyBytes.isEmpty()) null else Base64.getEncoder().encodeToString(bodyBytes))
         } else {
             val (decoded, resolved) = decodeHttpText(bodyBytes, contentType, requestCharset)
             Triple(decoded, resolved, null)
