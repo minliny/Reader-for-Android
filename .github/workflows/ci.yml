@@ -37,6 +37,10 @@ jobs:
         run: |
           shellcheck scripts/gradle.sh scripts/build-host-jni.sh app/src/androidTest/host/run-m2.sh app/src/androidTest/host/run-m4.sh
           shellcheck -S error scripts/*.sh app/src/androidTest/host/*.sh
+      - name: Check Python scripts and run M2 guard tests
+        run: |
+          python3 -m py_compile scripts/*.py
+          python3 -m unittest -v scripts/test_run_m2_guard.py
       - name: Report static evidence boundary
         if: always()
         run: |
@@ -44,6 +48,7 @@ jobs:
           ### Android Static & Hygiene Boundary
           - `scripts/check-layout.py`: executed.
           - `scripts/sync-pinned.py`: `--check-manifest` verifies `pins.json` and all 54 local `pinned-inputs.sha256.json` outputs; cross-repo `--check` against `Reader-Core`, `Reader-UI`, and `Reader-for-HarmonyOS` is `NOT_RUN` when sibling checkouts are absent.
+          - `scripts/test_run_m2_guard.py`: executed against `app/src/androidTest/host/loopback_fixture.py` and an isolated mock `adb` (real device/AVD instrumentation remains `NOT_RUN`).
           EOF
 
   jvm-unit-tests:
