@@ -2,5 +2,6 @@
 .gradle/
 .kotlin/
 .artifacts/
+.worktrees/
 **/build/
 local.properties

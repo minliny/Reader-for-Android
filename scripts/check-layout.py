@@ -11,7 +11,7 @@ feature_pattern = re.compile(r'^import\s+io\.reader\.rebuild\.features\.([a-z]+)
 feature_edges = {}
 files = sorted(path for path in root.rglob('*') if path.is_file()
                and path.suffix in {'.kt', '.java', '.sql', '.py', '.kts', '.sh', '.xml', '.js', '.html', '.md', '.svg', '.json'}
-               and not any(part in {'.build', '.gradle', '.kotlin', 'build'} for part in path.relative_to(root).parts))
+               and not any(part in {'.build', '.gradle', '.kotlin', '.worktrees', 'build'} for part in path.relative_to(root).parts))
 counts = {}
 for path in files:
     rel = path.relative_to(root)

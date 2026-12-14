@@ -141,6 +141,7 @@ const SKIP_DIRECTORIES = new Set([
   '.gradle',
   '.idea',
   '.kotlin',
+  '.worktrees',
   'build',
   'node_modules',
 ])
@@ -213,8 +214,9 @@ function resolveReaderUi() {
     return
   }
   const candidates = [
-    path.resolve(root, '../../Reader-UI'),
     path.resolve(root, '../Reader-UI'),
+    path.resolve(root, '../../Reader-UI'),
+    path.resolve(root, '../../../Reader-UI'),
     path.resolve(root, 'Reader-UI'),
   ]
   readerUiDir = candidates.find((candidate) => fs.existsSync(candidate)) ?? null
