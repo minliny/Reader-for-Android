@@ -21,6 +21,9 @@ import io.reader.rebuild.host.network.NetworkHostFailure
 import java.net.URLEncoder
 import java.util.Base64
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -223,4 +226,74 @@ class Wave3ASourceImportTest {
             ReaderProtocolJson.parseToJsonElement(requireNotNull(rejection.rawEvent))
                 .jsonObject["error"]!!.jsonObject["details"]!!,
         )
+
+    @Test fun preflightImportUrlAndSubscriptionPreviewTimeoutAndOuterCancellation() = runBlocking {
+        val home = m2Temp()
+        M2Loopback().use { fixture ->
+            val (library, network) = openM2(home)
+            val sources = SourceManagementCoordinator(library.core, network)
+            try {
+                val importUrl = "${fixture.origin}/host/import-doc?status=200&ct=application%2Fjson&kind=valid"
+                val subUrl = "${fixture.origin}/host/import-doc?status=200&ct=application%2Fjson&kind=sub"
+                val savedSub = (sources.saveSubscription("订阅-Timeout", subUrl, null) as M2RulesMutationReceiptRuleSubPut)
+                    .data.sub
+
+                // 1. Timeout on preflightImportUrl and fetchSubscriptionPreview throws NetworkHostFailure(TIMEOUT), NOT CancellationException.
+                val importTimeoutHold = fixture.hold("/host/import-doc")
+                try {
+                    val importTimeout = runCatching { sources.preflightImportUrl(importUrl, timeoutMs = 150) }.exceptionOrNull()
+                    check(importTimeout is NetworkHostFailure && importTimeout.code == M2HostErrorCode.TIMEOUT) {
+                        "Expected NetworkHostFailure(TIMEOUT) for preflightImportUrl, got $importTimeout"
+                    }
+                } finally {
+                    importTimeoutHold.release()
+                    fixture.release("/host/import-doc")
+                }
+
+                val subTimeoutHold = fixture.hold("/host/import-doc")
+                try {
+                    val subTimeout = runCatching { sources.fetchSubscriptionPreview(savedSub, timeoutMs = 150) }.exceptionOrNull()
+                    check(subTimeout is NetworkHostFailure && subTimeout.code == M2HostErrorCode.TIMEOUT) {
+                        "Expected NetworkHostFailure(TIMEOUT) for fetchSubscriptionPreview, got $subTimeout"
+                    }
+                } finally {
+                    subTimeoutHold.release()
+                    fixture.release("/host/import-doc")
+                }
+
+                // 2. Outer user coroutine cancellation during held preflightImportUrl and fetchSubscriptionPreview throws CancellationException, NOT NetworkHostFailure.
+                val importCancelHold = fixture.hold("/host/import-doc")
+                try {
+                    val job = async(Dispatchers.IO) { sources.preflightImportUrl(importUrl, timeoutMs = 15_000) }
+                    importCancelHold.waitForRequest()
+                    job.cancel()
+                    val cancelled = runCatching { job.await() }.exceptionOrNull()
+                    check(cancelled is CancellationException && cancelled !is NetworkHostFailure) {
+                        "Expected CancellationException for cancelled preflightImportUrl, got $cancelled"
+                    }
+                } finally {
+                    importCancelHold.release()
+                    fixture.release("/host/import-doc")
+                }
+
+                val subCancelHold = fixture.hold("/host/import-doc")
+                try {
+                    val job = async(Dispatchers.IO) { sources.fetchSubscriptionPreview(savedSub, timeoutMs = 15_000) }
+                    subCancelHold.waitForRequest()
+                    job.cancel()
+                    val cancelled = runCatching { job.await() }.exceptionOrNull()
+                    check(cancelled is CancellationException && cancelled !is NetworkHostFailure) {
+                        "Expected CancellationException for cancelled fetchSubscriptionPreview, got $cancelled"
+                    }
+                } finally {
+                    subCancelHold.release()
+                    fixture.release("/host/import-doc")
+                }
+            } finally {
+                sources.close()
+                closeM2(library, network)
+                home.deleteRecursively()
+            }
+        }
+    }
 }

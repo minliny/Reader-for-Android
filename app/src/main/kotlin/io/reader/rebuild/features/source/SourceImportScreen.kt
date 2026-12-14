@@ -47,6 +47,9 @@ import java.io.ByteArrayOutputStream
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -94,6 +97,9 @@ internal fun SourceImportScreen(
                 selection = candidates.accepted.filter { it.existing == null }
                     .map { requireNotNull(it.input.sourceId) }.toSet()
                 preflight = candidates
+            } catch (_: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                error = "读取书源超时，请检查网络或来源地址后重试。"
             } catch (failure: CancellationException) {
                 throw failure
             } catch (_: Exception) {

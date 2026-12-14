@@ -30,37 +30,12 @@ fi
   "${extra_libs[@]}" \
   -o "$jni_lib"
 
+script_dir=$(cd "$(dirname "$0")" && pwd)
 actual_symbols=$("${nm_cmd[@]}" "$jni_lib" | awk '{ s = $NF; sub(/^_/, "", s); if (s ~ /^Java_com_reader_core_NativeCoreBridge_/) print s }' | LC_ALL=C sort -u)
-expected_symbols=(
-  Java_com_reader_core_NativeCoreBridge_nativeAbiVersion
-  Java_com_reader_core_NativeCoreBridge_nativeAckEvent
-  Java_com_reader_core_NativeCoreBridge_nativeAssetBegin
-  Java_com_reader_core_NativeCoreBridge_nativeAssetCommit
-  Java_com_reader_core_NativeCoreBridge_nativeAssetReadChunk
-  Java_com_reader_core_NativeCoreBridge_nativeAssetRelease
-  Java_com_reader_core_NativeCoreBridge_nativeAssetWrite
-  Java_com_reader_core_NativeCoreBridge_nativeCancel
-  Java_com_reader_core_NativeCoreBridge_nativeCompleteHostRequestBytes
-  Java_com_reader_core_NativeCoreBridge_nativeCreate
-  Java_com_reader_core_NativeCoreBridge_nativeDeliveryCapabilities
-  Java_com_reader_core_NativeCoreBridge_nativeDestroy
-  Java_com_reader_core_NativeCoreBridge_nativeEnableEventAck
-  Java_com_reader_core_NativeCoreBridge_nativeLastError
-  Java_com_reader_core_NativeCoreBridge_nativeLibraryBackupIdentity
-  Java_com_reader_core_NativeCoreBridge_nativeLibraryExportReadOnly
-  Java_com_reader_core_NativeCoreBridge_nativeLibraryLiveDatabaseProof
-  Java_com_reader_core_NativeCoreBridge_nativePollEvent
-  Java_com_reader_core_NativeCoreBridge_nativeReadEpubEntry
-  Java_com_reader_core_NativeCoreBridge_nativeReadPreparedEntry
-  Java_com_reader_core_NativeCoreBridge_nativeSend
-  Java_com_reader_core_NativeCoreBridge_nativeStorageProbe
-  Java_com_reader_core_NativeCoreBridge_nativeTextEncode
-  Java_com_reader_core_NativeCoreBridge_pingSmoke
-  Java_com_reader_core_NativeCoreBridge_runtimeCancel
-  Java_com_reader_core_NativeCoreBridge_runtimeCreate
-  Java_com_reader_core_NativeCoreBridge_runtimeDestroy
-  Java_com_reader_core_NativeCoreBridge_runtimeSend
-)
+expected_symbols=()
+while IFS= read -r sym; do
+  [[ -n "$sym" ]] && expected_symbols+=("$sym")
+done < <(python3 "$script_dir/check-native-jni.py" --print-expected)
 missing_symbols=()
 for sym in "${expected_symbols[@]}"; do
   if ! printf '%s\n' "$actual_symbols" | grep -Fxq "$sym"; then
@@ -73,6 +48,7 @@ if [[ ${#missing_symbols[@]} -gt 0 ]]; then
   exit 1
 fi
 echo "Verified all ${#expected_symbols[@]} expected NativeCoreBridge JNI symbols"
+printf '%s\n' "$actual_symbols" > "$out/jni-exports.txt"
 
 "$java_root/bin/javac" --release 8 -d "$out/classes" \
   "$core"/bindings/android/src/main/java/com/reader/core/*.java

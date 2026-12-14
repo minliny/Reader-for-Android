@@ -37,10 +37,11 @@ jobs:
         run: |
           shellcheck scripts/gradle.sh scripts/build-host-jni.sh app/src/androidTest/host/run-m2.sh app/src/androidTest/host/run-m4.sh
           shellcheck -S error scripts/*.sh app/src/androidTest/host/*.sh
-      - name: Check Python scripts and run M2 guard tests
+      - name: Check Python scripts and run M2 guard and JNI check tests
         run: |
           python3 -m py_compile scripts/*.py
           python3 -m unittest -v scripts/test_run_m2_guard.py
+          python3 -m unittest -v scripts/test_check_native_jni.py
       - name: Report static evidence boundary
         if: always()
         run: |
@@ -78,7 +79,7 @@ jobs:
           gradle-version: '8.13'
       - name: Run pure JVM unit tests (no native JNI or Robolectric required)
         run: |
-          bash scripts/gradle.sh -x checkPinnedInputs :app:testDebugUnitTest \
+          bash scripts/gradle.sh -x checkPinnedInputs -x checkHostJni :app:testDebugUnitTest \
             --tests "io.reader.rebuild.MangaImageDecoderPolicyTest" \
             --tests "io.reader.rebuild.ReaderM4ContractTest" \
             --tests "io.reader.rebuild.ReaderM4IdentityContractTest" \
@@ -97,5 +98,5 @@ jobs:
           cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
           ### Android Pure JVM Unit Test Boundary
           - Executed: 12 pure JVM unit test suites (`MangaImageDecoderPolicyTest`, `ReaderM4ContractTest`, `ReaderM4IdentityContractTest`, `ReaderM4PortableFallbackTest`, `ReaderM4RestoreOutcomeTest`, `ReaderM4SettingsUiContractTest`, `SpeechAudioRequestTest`, `TransientToastStateTest`, `BookReferenceMediaAndDownloadTest`, `TextScalarMapTest`, `SourceReportSummaryTest`, `GoldenModeContractTest`).
-          - `NOT_RUN` in standalone CI: native Core JNI unit tests (`NativeCoreTest`, `M1RecoveryTest`, `M1M2ReadingRecoveryTest`, `M2CoordinatorTest`, `M2HostNetworkTest`, `M2SourceV9Test`, `Wave3AHttpClientTest`, `Wave3ASourceImportTest`, `ReaderM4PreviewBindingTest`, `ReaderM4RollbackAuthorizationTest`, `ReaderM4PhysicalRollbackIntegrationTest`), Robolectric/Skia tests (`ReaderShareServiceTest`, `StaticLayoutTest`, `ReaderGoldenTest`), APK build/signing, and AVD/device instrumentation (`run-m1`..`run-m4`).
+          - `NOT_RUN` in standalone CI: native Core JNI unit tests (`NativeCoreTest`, `CoreRuntimeActorCancelRaceTest`, `M1RecoveryTest`, `M1M2ReadingRecoveryTest`, `M2CoordinatorTest`, `M2HostNetworkTest`, `M2SourceV9Test`, `Wave3AHttpClientTest`, `Wave3ASourceImportTest`, `ReaderM4PreviewBindingTest`, `ReaderM4RollbackAuthorizationTest`, `ReaderM4PhysicalRollbackIntegrationTest`), Robolectric/Skia tests (`ReaderShareServiceTest`, `StaticLayoutTest`, `ReaderGoldenTest`), APK build/signing, and AVD/device instrumentation (`run-m1`..`run-m4`).
           EOF

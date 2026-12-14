@@ -108,10 +108,17 @@ val pinnedInputs = tasks.register<Exec>("checkPinnedInputs") {
 }
 tasks.named("preBuild") { dependsOn(pinnedInputs) }
 
-val checkAndroidJni = tasks.register("checkAndroidJni") {
-    val library = nativeOutput.file("android-jni/libs/arm64-v8a/libreader_core_jni.so")
-    doLast { check(library.asFile.isFile) { "Build the pinned arm64 JNI with scripts/build-native.sh" } }
+val checkAndroidJni = tasks.register<Exec>("checkAndroidJni") {
+    workingDir(rootProject.projectDir)
+    commandLine("python3", "scripts/check-native-jni.py", "--mode", "android")
+}
+val checkHostJni = tasks.register<Exec>("checkHostJni") {
+    workingDir(rootProject.projectDir)
+    commandLine("python3", "scripts/check-native-jni.py", "--mode", "host")
 }
 tasks.matching { it.name == "mergeDebugJniLibFolders" || it.name == "mergeReleaseJniLibFolders" }.configureEach {
     dependsOn(checkAndroidJni)
+}
+tasks.matching { it.name == "testDebugUnitTest" }.configureEach {
+    dependsOn(checkHostJni)
 }

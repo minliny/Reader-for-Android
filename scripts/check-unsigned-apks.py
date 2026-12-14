@@ -81,7 +81,18 @@ def main():
     desired = {key.removeprefix(MAIN): row['sha256'] for key, row in outputs.items()
                if key.removeprefix(MAIN).startswith(prefixes)}
     fixture_sha = outputs['app/src/androidTest/' + FIXTURE]['sha256']
-    native = ROOT / '.build/native-m3/android-jni/libs/arm64-v8a/libreader_core_jni.so'
+    native_dir = ROOT / '.build/native-m3'
+    native = native_dir / 'android-jni/libs/arm64-v8a/libreader_core_jni.so'
+    core_pin = json.loads((ROOT / 'pins.json').read_text(encoding='utf-8'))['core']
+    identity_file = native_dir / 'core-identity-android.json'
+    receipt_file = native_dir / 'jni-receipt-android.json'
+    identity = json.loads(identity_file.read_text(encoding='utf-8'))
+    receipt = json.loads(receipt_file.read_text(encoding='utf-8'))
+    assert identity.get('gitCommit') == core_pin and identity.get('gitDirty') is False, identity
+    assert receipt.get('coreCommit') == core_pin and receipt.get('mode') == 'android', receipt
+    assert receipt.get('identitySha256') == sha(identity_file.read_bytes()), receipt
+    native_bytes = native.read_bytes()
+    assert receipt.get('librarySha256') == sha(native_bytes), receipt
     goldens = ROOT / 'app/src/test/resources/goldens'
     golden_pngs = {sha(path.read_bytes()) for path in goldens.glob('*.png')}
     for apk, test in [(production, False), (instrument, True)]:
@@ -90,7 +101,8 @@ def main():
             assert len(names) == len(set(names)), apk
             assert not [p for p in names if re.fullmatch(r'META-INF/[^/]+\.(SF|RSA|DSA|EC)', p, re.I)], apk
             dex = b''.join(zipped.read(p) for p in names if re.fullmatch(r'classes\d*\.dex', p))
-            for name in (b'NativeCoreTest', b'M2HostNetworkTest', b'M2CoordinatorTest', b'M2ColdDownload',
+            for name in (b'NativeCoreTest', b'CoreRuntimeActorCancelRaceTest',
+                         b'M2HostNetworkTest', b'M2CoordinatorTest', b'M2ColdDownload',
                          b'Wave3AHttpClientTest', b'Wave3ASourceImportTest',
                          b'StaticLayoutTest', b'TextScalarMapTest', b'TransientToastStateTest', b'ReaderGoldenTest'):
                 assert b'/' + name + b';' not in dex, (apk, name)
@@ -115,7 +127,7 @@ def main():
                 for name, digest in sorted(actual.items()):
                     print(f'Production asset sha256 {digest} {name}')
                 assert {p for p in names if p.endswith('.so')} == {LIBRARY, GRAPHICS}, apk
-                check_native_payload(apk, zipped, LIBRARY, native.read_bytes())
+                check_native_payload(apk, zipped, LIBRARY, native_bytes)
                 check_native_payload(apk, zipped, GRAPHICS)
         check_package(apk, test)
 

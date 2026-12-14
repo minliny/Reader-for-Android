@@ -17,7 +17,10 @@ import java.util.Base64
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.builtins.ListSerializer
@@ -220,24 +223,29 @@ internal class OkHttpNetwork {
         val request = request(model)
         val attempts = (model.retry?.maxAttempts ?: 1).coerceIn(1, 8).toInt()
         val backoffMs = (model.retry?.backoffMillis ?: 0).coerceIn(0, 60_000)
-        return withTimeout(timeoutMillis(model.timeoutMs)) {
-            var lastFailure: NetworkHostFailure? = null
-            repeat(attempts) { attempt ->
-                val isLast = attempt + 1 == attempts
-                try {
-                    val result = exchange(request, jar, model.followRedirects ?: true,
-                        (model.maxRedirects ?: 10).coerceIn(0, 20).toInt(), model.timeoutMs, map = receive)
-                    if (isLast || !shouldRetryResult(result)) return@withTimeout result
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    val failure = NetworkHostFailure.classified(error)
-                    if (!failure.retryable || isLast) throw failure
-                    lastFailure = failure
+        return try {
+            withTimeout(timeoutMillis(model.timeoutMs)) {
+                var lastFailure: NetworkHostFailure? = null
+                repeat(attempts) { attempt ->
+                    val isLast = attempt + 1 == attempts
+                    try {
+                        val result = exchange(request, jar, model.followRedirects ?: true,
+                            (model.maxRedirects ?: 10).coerceIn(0, 20).toInt(), model.timeoutMs, map = receive)
+                        if (isLast || !shouldRetryResult(result)) return@withTimeout result
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        val failure = NetworkHostFailure.classified(error)
+                        if (!failure.retryable || isLast) throw failure
+                        lastFailure = failure
+                    }
+                    delay(backoffMs)
                 }
-                delay(backoffMs)
+                throw checkNotNull(lastFailure)
             }
-            throw checkNotNull(lastFailure)
+        } catch (timeout: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            throw NetworkHostFailure.classified(timeout)
         }
     }
 

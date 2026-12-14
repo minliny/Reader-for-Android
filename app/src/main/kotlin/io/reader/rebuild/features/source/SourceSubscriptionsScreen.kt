@@ -39,6 +39,9 @@ import io.reader.rebuild.design.ReaderIcon
 import io.reader.rebuild.design.ReaderPageState
 import io.reader.rebuild.design.readerTextStyle
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 private sealed interface SubscriptionRoute {
@@ -72,6 +75,9 @@ internal fun SourceSubscriptionsScreen(
         try {
             records = coordinator.subscriptions().subs.filter { it.isBookSourceSubscription() }
                 .sortedWith(compareBy({ it.customOrder }, { it.name }))
+        } catch (_: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            issue = if (records == null) "读取规则订阅超时" else "刷新订阅超时，已保留原列表"
         } catch (failure: CancellationException) {
             throw failure
         } catch (_: Exception) {
@@ -86,6 +92,9 @@ internal fun SourceSubscriptionsScreen(
         scope.launch {
             try {
                 job()
+            } catch (_: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                issue = errorText
             } catch (failure: CancellationException) {
                 throw failure
             } catch (_: SourceOperationUnresolved) {
