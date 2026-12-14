@@ -62,8 +62,19 @@ internal class ReaderM4Coordinator(
     suspend fun prepareAndRecover(
         document: AuthorizedDocument,
         password: String,
-    ): ReaderM4RestoreCompletion = important {
-        recoverCommittedResources(restore.prepare(readBounded(document), password), password)
+        expectedPackageSha256: String,
+    ): ReaderM4RestoreCompletion {
+        if (!READER_M4_HASH.matches(expectedPackageSha256)) {
+            throw ReaderM4ValidationException(READER_M4_PREVIEW_REQUIRED)
+        }
+        // The document is re-read here; only the package the user previewed may be applied.
+        val packageBytes = withContext(Dispatchers.IO) { readBounded(document) }
+        if (ReaderM4Json.sha256(packageBytes) != expectedPackageSha256) {
+            throw ReaderM4ValidationException(READER_M4_PREVIEW_MISMATCH)
+        }
+        return important {
+            recoverCommittedResources(restore.prepare(packageBytes, password), password)
+        }
     }
 
     suspend fun resume(password: String): ReaderM4RestoreReceipt = important { restore.resume(password) }
