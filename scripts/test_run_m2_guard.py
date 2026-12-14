@@ -7,6 +7,7 @@ from pathlib import Path
 import stat
 import subprocess
 import tempfile
+import time
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -22,7 +23,18 @@ MOCK_ADB_SCRIPT = """#!/usr/bin/env python3
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
+import time
+
+def maybe_hang(behavior):
+    spawn_pid_file = behavior.get("spawn_sleep_pid_file")
+    if spawn_pid_file:
+        child = subprocess.Popen(["sleep", str(behavior.get("sleep_sec", 30))])
+        Path(spawn_pid_file).write_text(str(child.pid), encoding="utf-8")
+        child.wait()
+    elif behavior.get("sleep_sec"):
+        time.sleep(behavior["sleep_sec"])
 
 args = sys.argv[1:]
 log_path = Path(os.environ["MOCK_ADB_LOG"])
@@ -62,6 +74,10 @@ elif shell_args[:1] == ["logcat"] or (
     phase = scenario.setdefault("_last_phase", "write")
     for line in scenario.get("logcat", {}).get(phase, []):
         sys.stdout.write(line + "\\n")
+    sys.stdout.flush()
+    logcat_behavior = scenario.get("logcat_behavior", {}).get(phase, {})
+    maybe_hang(logcat_behavior)
+    sys.exit(logcat_behavior.get("exit_code", 0))
 elif shell_args[:3] == ["am", "instrument", "-w"]:
     phase = "write"
     for index, token in enumerate(shell_args):
@@ -76,6 +92,8 @@ elif shell_args[:3] == ["am", "instrument", "-w"]:
         sys.stdout.write(line + "\\n")
     if phase_data.get("ok_line", True):
         sys.stdout.write("\\nOK (1 test)\\n")
+    sys.stdout.flush()
+    maybe_hang(phase_data)
     sys.exit(phase_data.get("exit_code", 0))
 else:
     sys.stderr.write(f"Unexpected mock adb shell command: {shell_args}\\n")
@@ -149,7 +167,7 @@ def build_base_scenario():
 class RunM2GuardTests(unittest.TestCase):
     """Exercise run-m2.sh against loopback_fixture.py and a mock adb binary."""
 
-    def execute_run_m2(self, scenario, run_id=RUN_ID, evidence_name="evidence"):
+    def execute_run_m2(self, scenario, run_id=RUN_ID, evidence_name="evidence", extra_env=None):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             mock_adb = tmp_path / "adb"
@@ -165,6 +183,8 @@ class RunM2GuardTests(unittest.TestCase):
             env["READER_ADB"] = str(mock_adb)
             env["MOCK_ADB_SCENARIO"] = str(scenario_file)
             env["MOCK_ADB_LOG"] = str(adb_log)
+            if extra_env:
+                env.update(extra_env)
 
             result = subprocess.run(
                 ["bash", str(RUN_M2_SH), SERIAL, run_id, str(evidence_dir)],
@@ -292,6 +312,72 @@ class RunM2GuardTests(unittest.TestCase):
                     result.stderr,
                 )
                 self.assertEqual(adb_calls, [])
+
+    def test_preserves_nonzero_instrumentation_exit_code(self):
+        scenario = build_base_scenario()
+        scenario["phases"]["write"]["exit_code"] = 17
+
+        result, _, _ = self.execute_run_m2(scenario)
+
+        self.assertEqual(result.returncode, 17, msg=f"stderr={result.stderr}")
+        self.assertIn("M2 write phase instrumentation failed (exit 17)", result.stderr)
+
+    def test_instrumentation_timeout_kills_process_group(self):
+        scenario = build_base_scenario()
+        with tempfile.TemporaryDirectory() as pid_tmp:
+            pid_file = Path(pid_tmp) / "child.pid"
+            scenario["phases"]["write"]["spawn_sleep_pid_file"] = str(pid_file)
+            scenario["phases"]["write"]["sleep_sec"] = 30
+
+            started = time.monotonic()
+            result, _, _ = self.execute_run_m2(
+                scenario,
+                extra_env={"READER_M2_INSTRUMENT_TIMEOUT_SEC": "1"},
+            )
+            elapsed = time.monotonic() - started
+
+            self.assertEqual(result.returncode, 124, msg=f"stderr={result.stderr}")
+            self.assertLess(elapsed, 10.0)
+            self.assertIn("M2 write phase instrumentation timed out", result.stderr)
+            self.assertTrue(pid_file.is_file())
+            child_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            with self.assertRaises(ProcessLookupError):
+                os.kill(child_pid, 0)
+
+    def test_rejects_logcat_collection_failure(self):
+        scenario = build_base_scenario()
+        scenario["logcat_behavior"] = {"write": {"exit_code": 9}}
+
+        result, _, _ = self.execute_run_m2(scenario)
+
+        self.assertEqual(result.returncode, 9, msg=f"stderr={result.stderr}")
+        self.assertIn("M2 write phase logcat collection failed (exit 9)", result.stderr)
+
+    def test_logcat_timeout_exits_124(self):
+        scenario = build_base_scenario()
+        scenario["logcat_behavior"] = {"write": {"sleep_sec": 30}}
+
+        started = time.monotonic()
+        result, _, _ = self.execute_run_m2(
+            scenario,
+            extra_env={"READER_M2_LOGCAT_TIMEOUT_SEC": "1"},
+        )
+        elapsed = time.monotonic() - started
+
+        self.assertEqual(result.returncode, 124, msg=f"stderr={result.stderr}")
+        self.assertLess(elapsed, 10.0)
+        self.assertIn("M2 write phase logcat timed out", result.stderr)
+
+    def test_preserves_instrumentation_exit_code_when_logcat_also_fails(self):
+        scenario = build_base_scenario()
+        scenario["phases"]["write"]["exit_code"] = 23
+        scenario["logcat_behavior"] = {"write": {"exit_code": 9}}
+
+        result, _, _ = self.execute_run_m2(scenario)
+
+        self.assertEqual(result.returncode, 23, msg=f"stderr={result.stderr}")
+        self.assertIn("M2 write phase instrumentation failed (exit 23)", result.stderr)
+        self.assertIn("M2 write phase logcat collection failed (exit 9)", result.stderr)
 
 
 if __name__ == "__main__":

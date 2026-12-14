@@ -8,6 +8,20 @@ if [[ ! "$run" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$ || "$evidence" != /* ]]; then
     echo 'Expected a 1-64 character run key starting with a letter or digit and an absolute evidence directory' >&2
     exit 2
 fi
+
+validate_positive_timeout() {
+    local name="$1" value="$2"
+    if [[ ! "$value" =~ ^[0-9]+([.][0-9]+)?$ || ! "$value" =~ [1-9] ]]; then
+        printf '%s must be a positive number of seconds (got: %s)\n' "$name" "$value" >&2
+        exit 2
+    fi
+}
+
+instrument_timeout="${READER_M2_INSTRUMENT_TIMEOUT_SEC:-300}"
+logcat_timeout="${READER_M2_LOGCAT_TIMEOUT_SEC:-30}"
+validate_positive_timeout "READER_M2_INSTRUMENT_TIMEOUT_SEC" "$instrument_timeout"
+validate_positive_timeout "READER_M2_LOGCAT_TIMEOUT_SEC" "$logcat_timeout"
+
 mkdir "$evidence"
 
 adb="${READER_ADB:-$HOME/Library/Android/sdk/platform-tools/adb}"
@@ -44,22 +58,94 @@ curl --fail --silent "http://127.0.0.1:$port/ready"
 writer_pid=
 reader_pid=
 
+run_bounded() {
+    local timeout_sec="$1" log_file="$2" mode="$3"
+    shift 3
+    python3 -c '
+import os
+import signal
+import subprocess
+import sys
+import threading
+
+timeout_sec = float(sys.argv[1])
+log_file = sys.argv[2]
+mode = sys.argv[3]
+cmd = sys.argv[4:]
+if mode not in ("tee", "capture") or not cmd:
+    sys.stderr.write("run_bounded: invalid arguments\n")
+    sys.exit(2)
+
+stderr_target = subprocess.STDOUT if mode == "tee" else None
+proc = subprocess.Popen(
+    cmd,
+    stdout=subprocess.PIPE,
+    stderr=stderr_target,
+    start_new_session=True,
+    bufsize=0,
+)
+
+def stream_output():
+    with open(log_file, "wb") as log_handle:
+        try:
+            while True:
+                chunk = proc.stdout.read(8192)
+                if not chunk:
+                    break
+                log_handle.write(chunk)
+                log_handle.flush()
+                if mode == "tee":
+                    sys.stdout.buffer.write(chunk)
+                    sys.stdout.buffer.flush()
+        finally:
+            proc.stdout.close()
+
+reader = threading.Thread(target=stream_output)
+reader.start()
+
+try:
+    rc = proc.wait(timeout=timeout_sec)
+except subprocess.TimeoutExpired:
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        proc.wait(timeout=0.5)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait()
+    reader.join(timeout=0.5)
+    if reader.is_alive():
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        reader.join()
+    sys.exit(124)
+
+reader.join()
+sys.exit(128 + (-rc) if rc < 0 else rc)
+' "$timeout_sec" "$log_file" "$mode" "$@"
+}
+
 phase() {
-    local name="$1" test_class="$2" method="$3" since status=0 pid
+    local name="$1" test_class="$2" method="$3" since status=0 logcat_status=0 pid
     since="$("$adb" -s "$serial" shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')"
     if [[ ! "$since" =~ ^[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}$ ]]; then
         printf 'M2 %s phase received an invalid Logcat timestamp: %s\n' "$name" "$since" >&2
         return 1
     fi
-    (
-        set -x
+    run_bounded "$instrument_timeout" "$evidence/$name.log" tee \
         /usr/bin/time -p "$adb" -s "$serial" shell am instrument -w -r \
-            -e readerM2Port "$port" \
-            -e readerM2Run "$run" \
-            -e readerM2Phase "$name" \
-            -e class "$test_class#$method" \
-            "$runner"
-    ) 2>&1 | tee "$evidence/$name.log" || status=$?
+        -e readerM2Port "$port" \
+        -e readerM2Run "$run" \
+        -e readerM2Phase "$name" \
+        -e class "$test_class#$method" \
+        "$runner" || status=$?
 
     # Logcat is diagnostic. Only status messages from this invocation can prove the run.
     sed -n 's/^INSTRUMENTATION_STATUS: readerM2Marker=\(M2_NATIVE_.*\)$/\1/p' "$evidence/$name.log" \
@@ -78,11 +164,25 @@ phase() {
         if [[ "$name" = write ]]; then writer_pid="$pid"; else reader_pid="$pid"; fi
     fi
 
-    "$adb" -s "$serial" shell "logcat -d -T '$since' -v threadtime -s System.out:I AndroidRuntime:E" \
-        >"$evidence/$name-logcat.log"
+    run_bounded "$logcat_timeout" "$evidence/$name-logcat.log" capture \
+        "$adb" -s "$serial" shell "logcat -d -T '$since' -v threadtime -s System.out:I AndroidRuntime:E" \
+        || logcat_status=$?
+    if (( logcat_status == 124 )); then
+        printf 'M2 %s phase logcat timed out after %ss\n' "$name" "$logcat_timeout" >&2
+    elif (( logcat_status != 0 )); then
+        printf 'M2 %s phase logcat collection failed (exit %s)\n' "$name" "$logcat_status" >&2
+    fi
+
     if (( status != 0 )); then
-        printf 'M2 %s phase instrumentation failed (exit %s)\n' "$name" "$status" >&2
+        if (( status == 124 )); then
+            printf 'M2 %s phase instrumentation timed out after %ss\n' "$name" "$instrument_timeout" >&2
+        else
+            printf 'M2 %s phase instrumentation failed (exit %s)\n' "$name" "$status" >&2
+        fi
         return "$status"
+    fi
+    if (( logcat_status != 0 )); then
+        return "$logcat_status"
     fi
     if ! grep -Fxq 'OK (1 test)' "$evidence/$name.log"; then
         printf 'M2 %s phase did not report exactly one passing test (%s)\n' "$name" "$method" >&2
