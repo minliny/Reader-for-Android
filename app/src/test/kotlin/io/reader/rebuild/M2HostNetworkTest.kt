@@ -34,16 +34,17 @@ class M2HostNetworkTest {
                 val encoded = core.http(M2HostHttpRequest(url = fixture.origin + "/host/echo", method = "POST",
                     body = JsonPrimitive("中文"), charset = "GBK"))
                 check(encoded.body == "d6d0cec4")
-                val status = expectCoreFailure { core.http(M2HostHttpRequest(url = fixture.origin + "/host/503")) }
-                check(status.detail.details?.host?.diagnostics?.code?.wireValue == "HTTP_ERROR")
-                check(status.detail.details?.host?.diagnostics?.details?.get("status") == JsonPrimitive(503))
+                val unavailable = core.http(M2HostHttpRequest(url = fixture.origin + "/host/503"))
+                check(unavailable.status == 503L && unavailable.body == "controlled unavailable")
+                val oversized503 = expectCoreFailure { core.http(M2HostHttpRequest(url = fixture.origin + "/host/503-oversized")) }
+                check(oversized503.detail.details?.host?.diagnostics?.code?.wireValue == "INVALID_RESPONSE")
                 val credentials = JsonObject(listOf("Authorization", "Cookie", "Proxy-Authorization")
                     .associateWith { JsonPrimitive("fixture-only") })
                 val redirect = core.http(M2HostHttpRequest(url = fixture.origin + "/host/redirect", headers = credentials))
                 check(redirect.body == "no credentials" && redirect.redirects?.single()?.status == 302L)
                 val oversized = expectCoreFailure { core.http(M2HostHttpRequest(url = fixture.origin + "/host/budget")) }
                 check(oversized.detail.details?.host?.diagnostics?.code?.wireValue == "INVALID_RESPONSE")
-                println("ANDROID_M2_HTTP GBK=${encoded.body} refused503=${status.detail.code} crossOriginCredentials=0 oversize=INVALID_RESPONSE")
+                println("ANDROID_M2_HTTP GBK=${encoded.body} status503=${unavailable.status} crossOriginCredentials=0 oversize=INVALID_RESPONSE")
             } finally { closeM2(library, network); home.deleteRecursively() }
         }
     }

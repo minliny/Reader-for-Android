@@ -17,12 +17,14 @@ import java.io.IOException
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 
 internal const val M2_BOOK = "受控回环书"
 internal const val M2_TEXT = "墨纸青松，受控回环正文。中文𠀀与Café都在这里。用于校验在线阅读锚点与换源、脱机缓存。"
@@ -38,12 +40,19 @@ internal class Hold {
     }
 }
 
+internal data class ScriptedResponse(
+    val status: Int,
+    val body: ByteArray,
+    val contentType: String = "text/plain; charset=utf-8",
+)
+
 internal class M2Loopback : Closeable {
     private val executor = Executors.newCachedThreadPool { task -> Thread(task, "reader-m2-http").apply { isDaemon = true } }
     private val server = server()
     private val crossOrigin = server()
     private val holds = ConcurrentHashMap<String, Hold>()
     private val status = ConcurrentHashMap<String, Int>()
+    private val scripted = ConcurrentHashMap<String, ConcurrentLinkedQueue<ScriptedResponse>>()
     private val calls = ConcurrentHashMap<String, AtomicInteger>()
     @Volatile var subscriptionUpdate = false
     val bytes = ByteArray(192 * 1024) { (it % 251).toByte() }
@@ -65,6 +74,12 @@ internal class M2Loopback : Closeable {
     fun status(path: String, value: Int?) {
         if (value == null) status.remove(path) else status[path] = value
     }
+    fun enqueue(path: String, code: Int, body: ByteArray, contentType: String = "text/plain; charset=utf-8") {
+        scripted.computeIfAbsent(path) { ConcurrentLinkedQueue() }.add(ScriptedResponse(code, body, contentType))
+    }
+    fun enqueue(path: String, code: Int, body: String, contentType: String = "text/plain; charset=utf-8") {
+        enqueue(path, code, body.encodeToByteArray(), contentType)
+    }
 
     fun source(name: String): SourceFixture = SourceFixture(origin, name)
 
@@ -77,6 +92,10 @@ internal class M2Loopback : Closeable {
         calls.computeIfAbsent(path) { AtomicInteger() }.incrementAndGet()
         try {
             holds[path]?.await()
+            scripted[path]?.poll()?.let { custom ->
+                exchange.replyBytes(custom.status, custom.body, custom.contentType)
+                return
+            }
             val responseCode = status[path]
             if (responseCode != null) {
                 exchange.reply(responseCode, "controlled outage")
@@ -84,10 +103,34 @@ internal class M2Loopback : Closeable {
             }
             when (path) {
                 "/host/echo" -> exchange.reply(200, exchange.requestBody.readBytes().joinToString("") { "%02x".format(it) })
-                "/host/503" -> {
+                "/host/inspect" -> {
+                    val bodyBytes = exchange.requestBody.readBytes()
+                    val headersJson = JsonObject(
+                        exchange.requestHeaders.entries.associate { (k, v) ->
+                            k to JsonPrimitive(v.joinToString(", "))
+                        },
+                    )
+                    val payload = buildJsonObject {
+                        put("method", JsonPrimitive(exchange.requestMethod))
+                        exchange.requestHeaders.getFirst("Content-Type")?.let { put("contentType", JsonPrimitive(it)) }
+                        put("bodyHex", JsonPrimitive(bodyBytes.joinToString("") { "%02x".format(it) }))
+                        put("bodyUtf8", JsonPrimitive(bodyBytes.toString(Charsets.UTF_8)))
+                        put("headers", headersJson)
+                    }
+                    exchange.reply(200, ReaderProtocolJson.encodeToString(JsonObject.serializer(), payload),
+                        "application/json; charset=utf-8")
+                }
+                "/host/503" -> exchange.reply(503, "controlled unavailable")
+                "/host/503-oversized" -> {
                     exchange.sendResponseHeaders(503, 0)
                     repeat(160) { exchange.responseBody.write(ByteArray(65_536)) }
                 }
+                "/host/status/404" -> exchange.reply(404, "missing resource")
+                "/host/binary-png" -> exchange.replyBytes(
+                    200,
+                    byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4),
+                    "image/png",
+                )
                 "/host/redirect" -> {
                     exchange.responseHeaders.set("Location", "http://127.0.0.1:${crossOrigin.address.port}/credentials")
                     exchange.sendResponseHeaders(302, -1)
@@ -180,7 +223,10 @@ internal data class SourceFixture(val origin: String, val name: String) {
 }
 
 private fun HttpExchange.reply(code: Int, text: String, type: String = "text/plain; charset=utf-8") {
-    val data = text.encodeToByteArray()
+    replyBytes(code, text.encodeToByteArray(), type)
+}
+
+private fun HttpExchange.replyBytes(code: Int, data: ByteArray, type: String) {
     responseHeaders.set("Content-Type", type)
     sendResponseHeaders(code, data.size.toLong())
     responseBody.use { it.write(data) }
