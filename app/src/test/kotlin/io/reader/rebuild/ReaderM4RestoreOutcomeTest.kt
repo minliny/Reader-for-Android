@@ -109,24 +109,107 @@ class ReaderM4RestoreOutcomeTest {
         val completed = journal(ReaderM4RestorePhase.COMMITTED, ReaderM4ParentStatus.COMMITTED_CURRENT)
             .copy(resourceRecoveryState = ReaderM4ResourceRecoveryState.COMPLETE)
         assertEquals(
-            ReaderM4RestoreOutcome.Restored("书架与本地原书恢复完成"),
+            ReaderM4RestoreOutcome.Restored("书架与本地原书恢复完成", showPreview = true),
             completion(completed).restoreOutcome(resumed = false),
         )
         assertEquals(
-            ReaderM4RestoreOutcome.Restored("恢复记录已续办"),
+            ReaderM4RestoreOutcome.Restored("恢复记录已续办", showPreview = false),
             completion(completed).restoreOutcome(resumed = true),
         )
         val metadataOnly = completed.copy(
             resourceRecoveryState = ReaderM4ResourceRecoveryState.METADATA_ONLY,
         )
         assertEquals(
-            ReaderM4RestoreOutcome.Restored("书架已恢复，部分原书仅保留元数据"),
+            ReaderM4RestoreOutcome.Restored("书架已恢复，部分原书仅保留元数据", showPreview = true),
             completion(metadataOnly).restoreOutcome(resumed = false),
         )
         assertEquals(
-            ReaderM4RestoreOutcome.Restored("恢复记录已续办，部分原书仅保留元数据"),
+            ReaderM4RestoreOutcome.Restored("恢复记录已续办，部分原书仅保留元数据", showPreview = false),
             completion(metadataOnly).restoreOutcome(resumed = true),
         )
+    }
+
+    @Test
+    fun completedResumeDoesNotRereadTheCachedPackagePreview() {
+        // The screen re-reads the cached preview after a restore, never after a resumed journal.
+        val completed = journal(ReaderM4RestorePhase.COMMITTED, ReaderM4ParentStatus.COMMITTED_CURRENT)
+            .copy(resourceRecoveryState = ReaderM4ResourceRecoveryState.COMPLETE)
+        val restored = completion(completed).restoreOutcome(resumed = false)
+        val resumed = completion(completed).restoreOutcome(resumed = true)
+        assertTrue("restore refreshes the preview: $restored", (restored as ReaderM4RestoreOutcome.Restored).showPreview)
+        assertFalse("completed resume must not depend on the package cache: $resumed", (resumed as ReaderM4RestoreOutcome.Restored).showPreview)
+
+        val metadataOnly = completed.copy(resourceRecoveryState = ReaderM4ResourceRecoveryState.METADATA_ONLY)
+        val metadataRestored = completion(metadataOnly).restoreOutcome(resumed = false)
+        val metadataResumed = completion(metadataOnly).restoreOutcome(resumed = true)
+        assertTrue("metadata-only restore refreshes the preview: $metadataRestored", (metadataRestored as ReaderM4RestoreOutcome.Restored).showPreview)
+        assertFalse("metadata-only resume must not re-read inspectCachedPackage: $metadataResumed", (metadataResumed as ReaderM4RestoreOutcome.Restored).showPreview)
+    }
+
+    @Test
+    fun parentStatusChangedAndIncompleteCommittedReceiptsAreRejectedAsFailures() {
+        val statusChanged = ReaderM4RestoreCompletion(
+            ReaderM4RestoreReceipt.from(
+                journal(ReaderM4RestorePhase.COMMITTED, ReaderM4ParentStatus.COMMITTED_CURRENT)
+                    .copy(resourceRecoveryState = ReaderM4ResourceRecoveryState.COMPLETE),
+                resumed = true,
+                failureCode = "RESTORE_PARENT_STATUS_CHANGED",
+            ),
+            null,
+        )
+        val statusOutcome = statusChanged.restoreOutcome(resumed = true)
+        assertTrue("expected Failure, got $statusOutcome", statusOutcome is ReaderM4RestoreOutcome.Failure)
+        assertTrue((statusOutcome as ReaderM4RestoreOutcome.Failure).text.contains("RESTORE_PARENT_STATUS_CHANGED"))
+
+        val nonCurrent = completion(
+            journal(ReaderM4RestorePhase.COMMITTED, ReaderM4ParentStatus.MISSING)
+                .copy(resourceRecoveryState = ReaderM4ResourceRecoveryState.COMPLETE),
+        ).restoreOutcome(resumed = false)
+        assertTrue("expected Failure for MISSING commitStatus, got $nonCurrent", nonCurrent is ReaderM4RestoreOutcome.Failure)
+
+        val prepared = completion(journal(ReaderM4RestorePhase.PREPARED, null)).restoreOutcome(resumed = true)
+        assertTrue("expected Failure for PREPARED phase, got $prepared", prepared is ReaderM4RestoreOutcome.Failure)
+
+        val pendingResources = ReaderM4RestoreCompletion(
+            ReaderM4RestoreReceipt.from(
+                journal(ReaderM4RestorePhase.COMMITTED, ReaderM4ParentStatus.COMMITTED_CURRENT)
+                    .copy(resourceRecoveryState = ReaderM4ResourceRecoveryState.PENDING),
+                resumed = false,
+            ),
+            null,
+        ).restoreOutcome(resumed = false)
+        assertTrue("expected Failure for PENDING resources, got $pendingResources", pendingResources is ReaderM4RestoreOutcome.Failure)
+    }
+
+    @Test
+    fun rolledBackOutcomesDistinguishValidatedAndPortableStates() {
+        val validated = completion(
+            journal(ReaderM4RestorePhase.ROLLED_BACK, null)
+                .copy(resourceRecoveryState = ReaderM4ResourceRecoveryState.VALIDATED),
+        )
+        assertTrue(validated.restoreOutcome(resumed = false) is ReaderM4RestoreOutcome.Notice)
+        assertTrue(validated.restoreOutcome(resumed = true) is ReaderM4RestoreOutcome.Notice)
+
+        val portableBase = journal(ReaderM4RestorePhase.ROLLED_BACK, null)
+            .copy(rollbackKind = ReaderM4RollbackKind.PORTABLE)
+        assertSupersededNotice(
+            completion(portableBase.copy(resourceRecoveryState = ReaderM4ResourceRecoveryState.SUPERSEDED))
+                .restoreOutcome(resumed = false),
+        )
+        val portableMetadata = completion(
+            portableBase.copy(resourceRecoveryState = ReaderM4ResourceRecoveryState.METADATA_ONLY),
+        ).restoreOutcome(resumed = false) as ReaderM4RestoreOutcome.Failure
+        assertTrue(portableMetadata.text.contains("仅保留元数据"))
+
+        val portablePending = completion(
+            portableBase.copy(resourceRecoveryState = ReaderM4ResourceRecoveryState.PENDING),
+        ).restoreOutcome(resumed = false) as ReaderM4RestoreOutcome.Failure
+        assertTrue(portablePending.text.contains("待续办"))
+
+        val portableComplete = completion(
+            portableBase.copy(resourceRecoveryState = ReaderM4ResourceRecoveryState.COMPLETE),
+        ).restoreOutcome(resumed = false) as ReaderM4RestoreOutcome.Failure
+        assertTrue(portableComplete.text.contains("完整回滚"))
     }
 
     @Test

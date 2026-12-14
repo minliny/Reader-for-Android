@@ -97,6 +97,45 @@ class ReaderM4SettingsUiContractTest {
     }
 
     @Test
+    fun productSettingsOnlyRestoreAPreviewedPackageAndWithdrawAStalePreview() {
+        val content = source("io/reader/rebuild/features/settings/ReaderM4SettingsContent.kt")
+
+        assertTrue(
+            "Picker callback must ignore completions delivered while an operation is already running",
+            content.contains("if (running != null) return@onPickDocument"),
+        )
+        assertTrue(
+            "Restore is offered only for a selected document that has a completed preview",
+            content.contains("if (selectedDocument != null && inspection != null)"),
+        )
+        assertTrue(
+            "Restore must bind to the previewed package SHA-256",
+            content.contains("coordinator.prepareAndRecover(document, currentPassword, previewed.packageSha256)"),
+        )
+        assertTrue(
+            "A newly picked document must drop the previous preview before it is inspected",
+            content.indexOf("selectedDocument = document").let { pick ->
+                val reset = content.indexOf("inspection = null", pick)
+                val inspect = content.indexOf("coordinator.inspect(", pick)
+                pick >= 0 && reset in pick..<inspect
+            },
+        )
+        assertTrue(
+            "A restore rejected for an unpreviewed or changed package must withdraw the preview",
+            content.contains("if (withdrawn.message in READER_M4_PREVIEW_WITHDRAWN) inspection = null"),
+        )
+        assertTrue(
+            "Notice outcomes must withdraw the stale preview",
+            content.indexOf("is ReaderM4RestoreOutcome.Notice ->").let { notice ->
+                val reset = content.indexOf("inspection = null", notice)
+                val nextBranch = content.indexOf("is ReaderM4RestoreOutcome.Restored ->", notice)
+                notice >= 0 && reset in notice..<nextBranch
+            },
+        )
+        assertTrue(content.contains("completion.restoreOutcome(resumed = resumed)"))
+    }
+
+    @Test
     fun wideSettingsKeepAllSectionsComposedAndExposeAccessibleTabNavigation() {
         val wide = source("io/reader/rebuild/features/settings/ReaderWideSettings.kt")
 

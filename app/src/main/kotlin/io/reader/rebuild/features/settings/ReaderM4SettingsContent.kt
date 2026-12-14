@@ -91,9 +91,12 @@ internal fun ReaderM4SettingsContent(
         val feedback = if (resumed) "m4-resume" else "m4-restore"
         when (val outcome = completion.restoreOutcome(resumed = resumed)) {
             is ReaderM4RestoreOutcome.Failure -> fail(IllegalStateException(outcome.text))
-            is ReaderM4RestoreOutcome.Notice -> onFeedback(feedback, outcome.text)
+            is ReaderM4RestoreOutcome.Notice -> {
+                inspection = null
+                onFeedback(feedback, outcome.text)
+            }
             is ReaderM4RestoreOutcome.Restored -> {
-                inspection = coordinator.inspectCachedPackage(currentPassword)
+                if (outcome.showPreview) inspection = coordinator.inspectCachedPackage(currentPassword)
                 onFeedback(feedback, outcome.text)
             }
         }
@@ -132,6 +135,7 @@ internal fun ReaderM4SettingsContent(
     fun inspectSelected() {
         val currentPassword = requirePassword() ?: return
         onPickDocument { document ->
+            if (running != null) return@onPickDocument
             selectedDocument = document
             selectedName = document.name
             inspection = null
@@ -145,10 +149,11 @@ internal fun ReaderM4SettingsContent(
 
     fun restoreSelected() {
         val document = selectedDocument ?: return
+        val previewed = inspection ?: return
         val currentPassword = requirePassword() ?: return
         start("正在恢复书架与本地原书") {
             val completion = try {
-                coordinator.prepareAndRecover(document, currentPassword)
+                coordinator.prepareAndRecover(document, currentPassword, previewed.packageSha256)
             } catch (withdrawn: ReaderM4ValidationException) {
                 // The stale preview can no longer authorise a restore; preview again.
                 if (withdrawn.message in READER_M4_PREVIEW_WITHDRAWN) inspection = null
@@ -366,8 +371,11 @@ internal sealed interface ReaderM4RestoreOutcome {
     /** Reported as feedback; this attempt leaves nothing for the user to retry. */
     data class Notice(val text: String) : ReaderM4RestoreOutcome
 
-    /** The previewed package is the current library; its cached preview is shown again. */
-    data class Restored(val text: String) : ReaderM4RestoreOutcome
+    /**
+     * The library now holds the restored package. `showPreview` is true only where the
+     * screen always re-read the cached package preview; a completed resume never did.
+     */
+    data class Restored(val text: String, val showPreview: Boolean) : ReaderM4RestoreOutcome
 
     data class Failure(val text: String) : ReaderM4RestoreOutcome
 }
@@ -385,6 +393,10 @@ internal fun ReaderM4RestoreCompletion.restoreOutcome(resumed: Boolean): ReaderM
         )
     receipt.phase == ReaderM4RestorePhase.FAILED ->
         ReaderM4RestoreOutcome.Failure("恢复已终止：${receipt.failureCode}")
+    receipt.phase == ReaderM4RestorePhase.ROLLBACK_SUPERSEDED ->
+        ReaderM4RestoreOutcome.Notice(
+            "回滚提交已被之后的操作取代，未按回滚点恢复原书；请以当前书架为准并核对后再操作。",
+        )
     receipt.phase == ReaderM4RestorePhase.ROLLED_BACK &&
         receipt.resourceRecoveryState == ReaderM4ResourceRecoveryState.VALIDATED ->
         ReaderM4RestoreOutcome.Notice(
@@ -394,6 +406,12 @@ internal fun ReaderM4RestoreCompletion.restoreOutcome(resumed: Boolean): ReaderM
                 "恢复失败，已回滚；资源证据只读导出校验通过，可清理记录"
             },
         )
+    receipt.phase == ReaderM4RestorePhase.ROLLED_BACK &&
+        receipt.rollbackKind == ReaderM4RollbackKind.PORTABLE &&
+        receipt.resourceRecoveryState == ReaderM4ResourceRecoveryState.SUPERSEDED ->
+        ReaderM4RestoreOutcome.Notice(
+            "恢复失败，已回滚；部分原书所属的回滚已被之后的操作取代，这些原书未按回滚点恢复。",
+        )
     receipt.phase == ReaderM4RestorePhase.ROLLED_BACK ->
         ReaderM4RestoreOutcome.Failure(receipt.rollbackMessage())
     receipt.phase == ReaderM4RestorePhase.COMMITTED &&
@@ -401,14 +419,24 @@ internal fun ReaderM4RestoreCompletion.restoreOutcome(resumed: Boolean): ReaderM
         ReaderM4RestoreOutcome.Notice(
             "此恢复提交已被之后的恢复取代：当前书架与阅读状态不是这份备份的内容，其本地原书未恢复。",
         )
-    receipt.phase == ReaderM4RestorePhase.ROLLBACK_SUPERSEDED ->
-        ReaderM4RestoreOutcome.Notice(
-            "回滚提交已被之后的操作取代，未按回滚点恢复原书；请以当前书架为准并核对后再操作。",
-        )
     receipt.phase == ReaderM4RestorePhase.COMMITTED &&
         receipt.resourceRecoveryState == ReaderM4ResourceRecoveryState.SUPERSEDED ->
         ReaderM4RestoreOutcome.Notice(
             "书架已恢复，${receipt.resourceRecoverySuperseded} 本原书所属的恢复已被取代，这些原书未恢复。",
+        )
+    receipt.failureCode != null ->
+        ReaderM4RestoreOutcome.Failure(
+            if (resumed) {
+                "恢复记录续办异常：${receipt.failureCode}"
+            } else {
+                "恢复状态异常：${receipt.failureCode}"
+            },
+        )
+    receipt.phase != ReaderM4RestorePhase.COMMITTED ->
+        ReaderM4RestoreOutcome.Failure("恢复未完成：当前阶段 ${receipt.phase.wire}")
+    receipt.commitStatus != ReaderM4ParentStatus.COMMITTED_CURRENT ->
+        ReaderM4RestoreOutcome.Failure(
+            "恢复未确认当前提交状态：${receipt.commitStatus?.wire ?: "missing"}",
         )
     resources != null && resources.failures.isNotEmpty() ->
         ReaderM4RestoreOutcome.Failure(
@@ -418,12 +446,27 @@ internal fun ReaderM4RestoreCompletion.restoreOutcome(resumed: Boolean): ReaderM
                 "书架已恢复，${resources.failures.size} 本原书待处理"
             },
         )
+    receipt.resourceRecoveryState == ReaderM4ResourceRecoveryState.PENDING ->
+        ReaderM4RestoreOutcome.Failure(
+            if (resumed) {
+                "恢复已续办，原书资源仍待处理"
+            } else {
+                "书架已恢复，原书资源仍待处理"
+            },
+        )
     receipt.resourceRecoveryState == ReaderM4ResourceRecoveryState.METADATA_ONLY ->
         ReaderM4RestoreOutcome.Restored(
             if (resumed) "恢复记录已续办，部分原书仅保留元数据" else "书架已恢复，部分原书仅保留元数据",
+            showPreview = !resumed,
         )
-    else -> ReaderM4RestoreOutcome.Restored(
-        if (resumed) "恢复记录已续办" else "书架与本地原书恢复完成",
+    receipt.resourceRecoveryState == ReaderM4ResourceRecoveryState.COMPLETE ||
+        receipt.resourceRecoveryState == ReaderM4ResourceRecoveryState.NOT_REQUIRED ->
+        ReaderM4RestoreOutcome.Restored(
+            if (resumed) "恢复记录已续办" else "书架与本地原书恢复完成",
+            showPreview = !resumed,
+        )
+    else -> ReaderM4RestoreOutcome.Failure(
+        "恢复状态未就绪：${receipt.resourceRecoveryState.wire}",
     )
 }
 
@@ -460,15 +503,25 @@ private fun ReaderM4RestoreJournal.summary(): String = buildString {
 
 private fun ReaderM4RestoreReceipt.rollbackMessage(): String {
     val reason = failureCode ?: "RESTORE_ROLLED_BACK"
-    return if (rollbackKind == ReaderM4RollbackKind.PHYSICAL &&
-        resourceRecoveryState == ReaderM4ResourceRecoveryState.PENDING) {
-        if (failureCode == READER_M4_RESOURCE_EVIDENCE_VALIDATION_FAILED) {
-            "恢复失败，已回滚；资源证据只读导出校验失败，记录保留待重试（$reason）"
-        } else {
-            "恢复失败，已回滚；资源证据待核验（$reason）"
+    return when (rollbackKind) {
+        ReaderM4RollbackKind.PHYSICAL -> when (resourceRecoveryState) {
+            ReaderM4ResourceRecoveryState.PENDING ->
+                if (failureCode == READER_M4_RESOURCE_EVIDENCE_VALIDATION_FAILED) {
+                    "恢复失败，已回滚；资源证据只读导出校验失败，记录保留待重试（$reason）"
+                } else {
+                    "恢复失败，已回滚；资源证据待核验（$reason）"
+                }
+            else -> "恢复失败，已回滚：$reason"
         }
-    } else {
-        "恢复失败，已回滚：$reason"
+        ReaderM4RollbackKind.PORTABLE -> when (resourceRecoveryState) {
+            ReaderM4ResourceRecoveryState.PENDING ->
+                "恢复失败，已按便携回滚点回滚书架；原书资源待续办（$reason）"
+            ReaderM4ResourceRecoveryState.METADATA_ONLY ->
+                "恢复失败，已按便携回滚点回滚书架；部分原书仅保留元数据（$reason）"
+            ReaderM4ResourceRecoveryState.COMPLETE ->
+                "恢复失败，已按便携回滚点完整回滚书架与原书（$reason）"
+            else -> "恢复失败，已按便携回滚点回滚（$reason）"
+        }
     }
 }
 

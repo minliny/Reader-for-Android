@@ -68,7 +68,7 @@ class ReaderM4PreviewBindingTest {
             packageB.copyTo(selected, overwrite = true)
             val before = coordinator.observeLiveDatabase()
 
-            val rejected = runCatching { coordinator.prepareAndRecover(document, password) }
+            val rejected = runCatching { coordinator.prepareAndRecover(document, password, preview.packageSha256) }
                 .exceptionOrNull()
             assertTrue("expected RESTORE_PREVIEW_MISMATCH, got $rejected", rejected is ReaderM4ValidationException)
             assertEquals("RESTORE_PREVIEW_MISMATCH", rejected?.message)
@@ -79,8 +79,8 @@ class ReaderM4PreviewBindingTest {
                 coordinator.observeLiveDatabase(),
             )
 
-            // The stale preview stays withdrawn until the user previews again.
-            val withoutPreview = runCatching { coordinator.prepareAndRecover(document, password) }
+            // Invalid or absent preview fingerprint is rejected before reading or writing.
+            val withoutPreview = runCatching { coordinator.prepareAndRecover(document, password, "") }
                 .exceptionOrNull()
             assertTrue("expected RESTORE_PREVIEW_REQUIRED, got $withoutPreview", withoutPreview is ReaderM4ValidationException)
             assertEquals("RESTORE_PREVIEW_REQUIRED", withoutPreview?.message)
@@ -88,12 +88,12 @@ class ReaderM4PreviewBindingTest {
 
             val renewed = coordinator.inspect(document, password)
             assertEquals(shaB, renewed.packageSha256)
-            val completion = coordinator.prepareAndRecover(document, password)
+            val completion = coordinator.prepareAndRecover(document, password, renewed.packageSha256)
             assertEquals(ReaderM4RestorePhase.COMMITTED, completion.receipt.phase)
             assertEquals(shaB, completion.receipt.packageSha256)
             assertNotEquals(before, coordinator.observeLiveDatabase())
 
-            // A fresh selection also withdraws the previous preview before it is read.
+            // A failed inspection yields no fingerprint, and a stale fingerprint from another package mismatches.
             val other = AuthorizedDocument("other.json") { packageA.inputStream() }
             try {
                 coordinator.inspect(other, "wrong-password")
@@ -101,10 +101,14 @@ class ReaderM4PreviewBindingTest {
             } catch (expected: Exception) {
                 // The wrong password is rejected before any preview is bound.
             }
-            val withdrawn = runCatching { coordinator.prepareAndRecover(other, password) }
+            val withdrawn = runCatching { coordinator.prepareAndRecover(other, password, "") }
                 .exceptionOrNull()
             assertTrue("expected RESTORE_PREVIEW_REQUIRED, got $withdrawn", withdrawn is ReaderM4ValidationException)
             assertEquals("RESTORE_PREVIEW_REQUIRED", withdrawn?.message)
+            val staleFromPrevious = runCatching { coordinator.prepareAndRecover(other, password, shaB) }
+                .exceptionOrNull()
+            assertTrue("expected RESTORE_PREVIEW_MISMATCH, got $staleFromPrevious", staleFromPrevious is ReaderM4ValidationException)
+            assertEquals("RESTORE_PREVIEW_MISMATCH", staleFromPrevious?.message)
 
             assertTrue("Core runtime errors: $errors", errors.isEmpty())
         } finally {

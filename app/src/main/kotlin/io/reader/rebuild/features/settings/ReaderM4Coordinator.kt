@@ -43,19 +43,9 @@ internal class ReaderM4Coordinator(
 
     suspend fun export(password: String): ReaderM4ExportReceipt = important { backup.export(password) }
 
-    /**
-     * SHA-256 of the package the user last saw verified for the selected document.
-     * It is withdrawn by a new selection, a failed inspection, or a mismatched restore.
-     */
-    @Volatile
-    private var previewedPackageSha256: String? = null
-
     suspend fun inspect(document: AuthorizedDocument, password: String): ReaderM4InspectionReceipt {
-        previewedPackageSha256 = null
         val bytes = withContext(Dispatchers.IO) { readBounded(document) }
-        val receipt = backup.inspect(bytes, password)
-        previewedPackageSha256 = receipt.packageSha256
-        return receipt
+        return backup.inspect(bytes, password)
     }
 
     suspend fun inspectCachedPackage(password: String): ReaderM4InspectionReceipt {
@@ -72,15 +62,15 @@ internal class ReaderM4Coordinator(
     suspend fun prepareAndRecover(
         document: AuthorizedDocument,
         password: String,
+        expectedPackageSha256: String,
     ): ReaderM4RestoreCompletion {
+        if (!READER_M4_HASH.matches(expectedPackageSha256)) {
+            throw ReaderM4ValidationException(READER_M4_PREVIEW_REQUIRED)
+        }
         // The document is re-read here; only the package the user previewed may be applied.
         val packageBytes = withContext(Dispatchers.IO) { readBounded(document) }
-        val previewed = previewedPackageSha256
-        if (previewed == null || ReaderM4Json.sha256(packageBytes) != previewed) {
-            previewedPackageSha256 = null
-            throw ReaderM4ValidationException(
-                if (previewed == null) READER_M4_PREVIEW_REQUIRED else READER_M4_PREVIEW_MISMATCH,
-            )
+        if (ReaderM4Json.sha256(packageBytes) != expectedPackageSha256) {
+            throw ReaderM4ValidationException(READER_M4_PREVIEW_MISMATCH)
         }
         return important {
             recoverCommittedResources(restore.prepare(packageBytes, password), password)
