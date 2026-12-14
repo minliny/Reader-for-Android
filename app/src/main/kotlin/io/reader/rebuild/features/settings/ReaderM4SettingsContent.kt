@@ -44,6 +44,8 @@ internal object ReaderM4SettingsTags {
     const val CLEAR = "settings.m4.clear"
     const val PROGRESS = "settings.m4.progress"
     const val ERROR = "settings.m4.error"
+    const val RETRY_ROLLBACK = "settings.m4.retryRollback"
+    const val KEEP_LIBRARY = "settings.m4.keepLibrary"
 }
 
 @Composable
@@ -66,10 +68,21 @@ internal fun ReaderM4SettingsContent(
     var exported by remember { mutableStateOf<ReaderM4ExportReceipt?>(null) }
     var journal by remember { mutableStateOf<ReaderM4RestoreJournal?>(null) }
     var confirmRestore by remember { mutableStateOf(false) }
+    var pendingRollbackDecision by remember { mutableStateOf<ReaderM4PhysicalRollbackStatus?>(null) }
+    var confirmRollbackLiveDb by remember { mutableStateOf<ReaderM4LiveDatabaseProof?>(null) }
+    var confirmRollbackPrompt by remember { mutableStateOf<String?>(null) }
 
     suspend fun refreshJournal() {
         try {
-            journal = withContext(Dispatchers.IO) { coordinator.currentJournal() }
+            val loaded = withContext(Dispatchers.IO) { coordinator.currentJournal() }
+            journal = loaded
+            if (loaded?.let {
+                    it.rollbackKind == ReaderM4RollbackKind.PHYSICAL &&
+                        it.phase == ReaderM4RestorePhase.PREPARED &&
+                        it.rollbackRequested
+                } != true) {
+                pendingRollbackDecision = null
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -168,8 +181,45 @@ internal fun ReaderM4SettingsContent(
         val currentPassword = requirePassword() ?: return
         start("正在续办恢复记录") {
             val completion = coordinator.resumeAndRecover(currentPassword)
+            pendingRollbackDecision = completion.receipt.rollbackStatus?.takeIf {
+                it == ReaderM4PhysicalRollbackStatus.NOT_COMMITTED ||
+                    it == ReaderM4PhysicalRollbackStatus.UNKNOWN
+            }
             if (completion.receipt.phase != ReaderM4RestorePhase.FAILED) onShelfChanged()
             reportRestore(completion, resumed = true, currentPassword)
+        }
+    }
+
+    fun requestPhysicalRollbackConfirmation() {
+        requirePassword() ?: return
+        start("正在核对当前书库状态") {
+            val observed = withContext(Dispatchers.IO) { coordinator.observeLiveDatabase() }
+            confirmRollbackLiveDb = observed
+            confirmRollbackPrompt = "将书库回滚到备份前状态，备份之后的更改将被丢弃。请确认是否继续回滚？"
+        }
+    }
+
+    fun executePhysicalRollback(expectedLiveDb: ReaderM4LiveDatabaseProof) {
+        val currentPassword = requirePassword() ?: return
+        start("正在回滚书库") {
+            try {
+                val receipt = coordinator.rollbackExplicit(expectedLiveDb, currentPassword)
+                pendingRollbackDecision = null
+                onShelfChanged()
+                reportRestore(ReaderM4RestoreCompletion(receipt, null), resumed = false, currentPassword)
+            } catch (stale: ReaderM4RollbackLiveProofStaleException) {
+                confirmRollbackLiveDb = stale.currentLiveDb
+                confirmRollbackPrompt = "书库在确认后又有新写入，继续回滚时备份之后的更改将被丢弃。请重新确认是否回滚？"
+                onFeedback("m4-rollback-stale", "书库状态已变化，请重新确认是否丢弃备份之后的更改")
+            }
+        }
+    }
+
+    fun keepCurrentLibrary() {
+        start("正在保留当前书库") {
+            coordinator.keepCurrentLibrary()
+            pendingRollbackDecision = null
+            onFeedback("m4-keep-library", "已保留当前书库并结束恢复记录")
         }
     }
 
@@ -230,6 +280,26 @@ internal fun ReaderM4SettingsContent(
                         kind = ReaderButtonKind.QUIET,
                         enabled = running == null,
                         onClick = ::resumeJournal,
+                    )
+                }
+                val showRollbackExits = pendingRollbackDecision != null || (
+                    journal?.phase == ReaderM4RestorePhase.FAILED &&
+                        journal?.rollbackKind == ReaderM4RollbackKind.PHYSICAL
+                    )
+                if (showRollbackExits) {
+                    ReaderButton(
+                        title = if (journal?.phase == ReaderM4RestorePhase.FAILED) "回滚到备份前" else "重新回滚",
+                        modifier = Modifier.testTag(ReaderM4SettingsTags.RETRY_ROLLBACK),
+                        kind = ReaderButtonKind.DESTRUCTIVE,
+                        enabled = running == null,
+                        onClick = ::requestPhysicalRollbackConfirmation,
+                    )
+                    ReaderButton(
+                        title = "保留当前书库",
+                        modifier = Modifier.testTag(ReaderM4SettingsTags.KEEP_LIBRARY),
+                        kind = ReaderButtonKind.QUIET,
+                        enabled = running == null,
+                        onClick = ::keepCurrentLibrary,
                     )
                 }
                 if (journal?.let { it.phase != ReaderM4RestorePhase.PREPARED &&
@@ -361,6 +431,23 @@ internal fun ReaderM4SettingsContent(
             }
         }
     }
+    confirmRollbackLiveDb?.let { liveProof ->
+        ReaderDialog(
+            title = "确认回滚书库",
+            message = confirmRollbackPrompt ?: "备份之后的更改将被丢弃，是否确认回滚？",
+            confirmTitle = "确认回滚",
+            dismissEnabled = running == null,
+            onDismiss = {
+                confirmRollbackLiveDb = null
+                confirmRollbackPrompt = null
+            },
+            onConfirm = {
+                confirmRollbackLiveDb = null
+                confirmRollbackPrompt = null
+                executePhysicalRollback(liveProof)
+            },
+        )
+    }
 }
 
 /** Restore rejections that withdraw the preview shown for the selected document. */
@@ -412,8 +499,33 @@ internal fun ReaderM4RestoreCompletion.restoreOutcome(resumed: Boolean): ReaderM
         ReaderM4RestoreOutcome.Notice(
             "恢复失败，已回滚；部分原书所属的回滚已被之后的操作取代，这些原书未按回滚点恢复。",
         )
+    receipt.phase == ReaderM4RestorePhase.ROLLED_BACK &&
+        receipt.rollbackKind == ReaderM4RollbackKind.PHYSICAL &&
+        receipt.rollbackStatus == ReaderM4PhysicalRollbackStatus.HISTORICAL ->
+        ReaderM4RestoreOutcome.Notice(
+            "上次回滚已提交，但书库已被之后的恢复操作替换；可清理记录。",
+        )
+    receipt.phase == ReaderM4RestorePhase.ROLLED_BACK &&
+        receipt.rollbackKind == ReaderM4RollbackKind.PHYSICAL &&
+        receipt.rollbackStatus == ReaderM4PhysicalRollbackStatus.CURRENT &&
+        receipt.resourceRecoveryState == ReaderM4ResourceRecoveryState.NOT_REQUIRED ->
+        ReaderM4RestoreOutcome.Notice(
+            "上次回滚已确认完成；可清理记录。",
+        )
     receipt.phase == ReaderM4RestorePhase.ROLLED_BACK ->
         ReaderM4RestoreOutcome.Failure(receipt.rollbackMessage())
+    receipt.phase == ReaderM4RestorePhase.PREPARED &&
+        receipt.rollbackKind == ReaderM4RollbackKind.PHYSICAL &&
+        receipt.rollbackStatus == ReaderM4PhysicalRollbackStatus.NOT_COMMITTED ->
+        ReaderM4RestoreOutcome.Notice(
+            "上次回滚未提交，当前书库仍是派发前的状态；请选择重新回滚或保留当前书库。",
+        )
+    receipt.phase == ReaderM4RestorePhase.PREPARED &&
+        receipt.rollbackKind == ReaderM4RollbackKind.PHYSICAL &&
+        receipt.rollbackStatus == ReaderM4PhysicalRollbackStatus.UNKNOWN ->
+        ReaderM4RestoreOutcome.Notice(
+            "无法确认上次回滚是否完成；请选择重新回滚或保留当前书库。",
+        )
     receipt.phase == ReaderM4RestorePhase.COMMITTED &&
         receipt.commitStatus == ReaderM4ParentStatus.COMMITTED_HISTORICAL ->
         ReaderM4RestoreOutcome.Notice(

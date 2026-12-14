@@ -190,6 +190,8 @@ internal data class ReaderM4RestoreJournal(
     val resourceRecoverySuperseded: Int = 0,
     val rollbackResourceEvidence: ReaderM4RollbackResourceEvidence? = null,
     val rollbackLiveDb: ReaderM4LiveDatabaseProof? = null,
+    val rollbackOperationId: String? = null,
+    val rollbackDispatchLiveDb: ReaderM4LiveDatabaseProof? = null,
     val failureCode: String? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
@@ -214,6 +216,8 @@ internal data class ReaderM4RestoreJournal(
         .put("resourceRecoverySuperseded", resourceRecoverySuperseded)
         .apply { rollbackResourceEvidence?.let { put("rollbackResourceEvidence", it.toJson()) } }
         .apply { rollbackLiveDb?.let { put("rollbackLiveDb", it.toJson()) } }
+        .apply { rollbackOperationId?.let { put("rollbackOperationId", it) } }
+        .apply { rollbackDispatchLiveDb?.let { put("rollbackDispatchLiveDb", it.toJson()) } }
         .apply {
             sourceOperationId?.let { put("sourceOperationId", it) }
             sourcePackageSha256?.let { put("sourcePackageSha256", it) }
@@ -233,7 +237,8 @@ internal data class ReaderM4RestoreJournal(
                 "sourceOperationId", "sourcePackageSha256", "resourceRecoveryState",
                 "resourceRecoveryTotal", "resourceRecoveryFinalized",
                 "resourceRecoveryMetadataOnly", "resourceRecoverySuperseded",
-                "rollbackResourceEvidence", "rollbackLiveDb", "failureCode",
+                "rollbackResourceEvidence", "rollbackLiveDb", "rollbackOperationId",
+                "rollbackDispatchLiveDb", "failureCode",
             ))
             ReaderM4Json.requireInt(value, "schemaVersion").also {
                 if (it != 1) throw ReaderM4ValidationException("RESTORE_JOURNAL_SCHEMA")
@@ -319,6 +324,13 @@ internal data class ReaderM4RestoreJournal(
                 ?.let(ReaderM4RollbackResourceEvidence::parse)
             val rollbackLiveDb = ReaderM4Json.optionalObject(value, "rollbackLiveDb")
                 ?.let(ReaderM4LiveDatabaseProof::parse)
+            val rollbackOperationId = ReaderM4Json.optionalString(value, "rollbackOperationId", 1, 128)?.also {
+                if (!READER_M4_ROLLBACK_OPERATION.matches(it)) {
+                    throw ReaderM4ValidationException("RESTORE_JOURNAL_ROLLBACK_OPERATION")
+                }
+            }
+            val rollbackDispatchLiveDb = ReaderM4Json.optionalObject(value, "rollbackDispatchLiveDb")
+                ?.let(ReaderM4LiveDatabaseProof::parse)
             if (rollbackResourceEvidence != null &&
                 (phase != ReaderM4RestorePhase.ROLLED_BACK || rollbackKind != ReaderM4RollbackKind.PHYSICAL)) {
                 throw ReaderM4ValidationException("RESTORE_JOURNAL_ROLLBACK_EVIDENCE")
@@ -377,6 +389,8 @@ internal data class ReaderM4RestoreJournal(
                 resourceRecoverySuperseded = resourceRecoverySuperseded,
                 rollbackResourceEvidence = rollbackResourceEvidence,
                 rollbackLiveDb = rollbackLiveDb,
+                rollbackOperationId = rollbackOperationId,
+                rollbackDispatchLiveDb = rollbackDispatchLiveDb,
                 failureCode = failureCode,
             )
         }
@@ -401,6 +415,7 @@ internal data class ReaderM4RestoreReceipt(
     val resourceRecoveryFinalized: Int = 0,
     val resourceRecoveryMetadataOnly: Int = 0,
     val resourceRecoverySuperseded: Int = 0,
+    val rollbackStatus: ReaderM4PhysicalRollbackStatus? = null,
 ) {
     val resourcesMayProceed: Boolean
         get() = phase == ReaderM4RestorePhase.COMMITTED &&
@@ -425,6 +440,7 @@ internal data class ReaderM4RestoreReceipt(
             resumed: Boolean,
             reconciledAfterLostTerminal: Boolean = false,
             failureCode: String? = null,
+            rollbackStatus: ReaderM4PhysicalRollbackStatus? = null,
         ) = ReaderM4RestoreReceipt(
             operationId = journal.operationId,
             packageSha256 = journal.packageSha256,
@@ -443,6 +459,7 @@ internal data class ReaderM4RestoreReceipt(
             resourceRecoveryFinalized = journal.resourceRecoveryFinalized,
             resourceRecoveryMetadataOnly = journal.resourceRecoveryMetadataOnly,
             resourceRecoverySuperseded = journal.resourceRecoverySuperseded,
+            rollbackStatus = rollbackStatus,
         )
     }
 }
@@ -724,71 +741,25 @@ internal class ReaderM4RestoreJournalStore(journalDirectory: File) {
         if (current.resourceRecoveryState == ReaderM4ResourceRecoveryState.PENDING) {
             throw ReaderM4JournalConflictException("RESTORE_JOURNAL_RESOURCES_PENDING")
         }
+        return deleteJournalFiles()
+    }
+
+    @Synchronized
+    fun abandonRollback(): Boolean {
+        val current = read() ?: return false
+        val isPendingPhysicalRollback = current.rollbackKind == ReaderM4RollbackKind.PHYSICAL &&
+            ((current.phase == ReaderM4RestorePhase.PREPARED && current.rollbackRequested) ||
+                current.phase == ReaderM4RestorePhase.FAILED)
+        if (!isPendingPhysicalRollback) {
+            throw ReaderM4JournalConflictException("RESTORE_JOURNAL_NOT_ABANDONABLE")
+        }
+        return deleteJournalFiles()
+    }
+
+    private fun deleteJournalFiles(): Boolean {
         check(journalFile.delete()) { "RESTORE_JOURNAL_DELETE" }
         if (resourceRecoveryFile.exists()) check(resourceRecoveryFile.delete()) { "RESOURCE_RECOVERY_DELETE" }
         ReaderM4Files.syncM4Directory(directory)
         return true
-    }
-}
-
-internal object ReaderM4ShareNames {
-    private val invalid = Regex("[\\\\/:*?\"<>|\\u0000-\\u001F\\u007F]")
-
-    fun normalizedExtension(extension: String): String {
-        val normalized = extension.trim().lowercase().removePrefix(".")
-        if (normalized !in READER_M4_SHARE_EXTENSIONS) {
-            throw ReaderM4ValidationException("SHARE_EXTENSION")
-        }
-        return normalized
-    }
-
-    fun safeName(displayName: String, extension: String): String {
-        val ext = normalizedExtension(extension)
-        val base = displayName.replace('\\', '/').substringAfterLast('/')
-            .replace(invalid, "_")
-            .trim()
-            .trimStart('.')
-            .ifBlank { "shared" }
-        val lower = base.lowercase()
-        val withoutExtension = if (lower.endsWith(".$ext")) base.dropLast(ext.length + 1) else {
-            val dot = base.lastIndexOf('.')
-            if (dot > 0 && base.substring(dot + 1).matches(Regex("[A-Za-z0-9]{1,8}"))) base.substring(0, dot) else base
-        }
-        val stem = withoutExtension.trim().trimStart('.').ifBlank { "shared" }
-        val bounded = takeCodePoints(stem, 80).ifBlank { "shared" }
-        val name = "$bounded.$ext"
-        if (name == "." || name == ".." || !safeFileName(name)) {
-            throw ReaderM4ValidationException("SHARE_NAME")
-        }
-        return name
-    }
-
-    fun safeFileName(name: String): Boolean =
-        name.isNotEmpty() && name != "." && name != ".." && name.trim() == name &&
-            !name.contains('/') && !name.contains('\\') && name.none { it.isISOControl() }
-
-    fun mimeType(extension: String): String = when (extension) {
-        "txt" -> "text/plain"
-        "epub" -> "application/epub+zip"
-        "mobi" -> "application/x-mobipocket-ebook"
-        "azw" -> "application/vnd.amazon.ebook"
-        "html" -> "text/html"
-        "md" -> "text/markdown"
-        "json" -> "application/json"
-        else -> throw ReaderM4ValidationException("SHARE_EXTENSION")
-    }
-
-    private fun takeCodePoints(value: String, maximumBytes: Int): String {
-        if (value.toByteArray(Charsets.UTF_8).size <= maximumBytes) return value
-        var end = 0
-        var bytes = 0
-        while (end < value.length) {
-            val codePoint = value.codePointAt(end)
-            val width = if (codePoint <= 0x7f) 1 else if (codePoint <= 0x7ff) 2 else if (codePoint <= 0xffff) 3 else 4
-            if (bytes + width > maximumBytes) break
-            bytes += width
-            end += Character.charCount(codePoint)
-        }
-        return value.substring(0, end)
     }
 }

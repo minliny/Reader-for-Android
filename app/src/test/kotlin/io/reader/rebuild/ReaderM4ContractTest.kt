@@ -34,6 +34,8 @@ import com.reader.core.protocol.M4RuntimeStorageBackupRestoreData
 import com.reader.core.protocol.M4RuntimeStorageBackupRestoreDataFormat
 import com.reader.core.protocol.M4RuntimeStorageBackupRestoreDataSchemaUserVersion
 import com.reader.core.protocol.M4RuntimeStorageBackupRestoreParams
+import com.reader.core.protocol.M4RuntimeStorageBackupRestoreStatusData
+import com.reader.core.protocol.M4RuntimeStorageBackupRestoreStatusParams
 import com.reader.core.protocol.ReaderProtocolJson
 import io.reader.rebuild.features.settings.ReaderM4Files
 import io.reader.rebuild.features.settings.ReaderM4Json
@@ -429,6 +431,7 @@ class ReaderM4ContractTest {
             backupRestoreHandler = { params ->
                 rollbackRestored = true
                 M4RuntimeStorageBackupRestoreData(
+                    operationId = params.operationId,
                     backupId = params.backupId,
                     sha256 = params.expectedSha256,
                     format = M4RuntimeStorageBackupRestoreDataFormat.LIBRARY50,
@@ -460,6 +463,7 @@ class ReaderM4ContractTest {
             restoreApplyHandler = { error("apply failed") }
             backupRestoreHandler = { params ->
                 M4RuntimeStorageBackupRestoreData(
+                    operationId = params.operationId,
                     backupId = params.backupId,
                     sha256 = params.expectedSha256,
                     format = M4RuntimeStorageBackupRestoreDataFormat.LIBRARY50,
@@ -492,6 +496,7 @@ class ReaderM4ContractTest {
             restoreApplyHandler = { error("apply failed") }
             backupRestoreHandler = { params ->
                 M4RuntimeStorageBackupRestoreData(
+                    operationId = params.operationId,
                     backupId = params.backupId,
                     sha256 = params.expectedSha256,
                     format = M4RuntimeStorageBackupRestoreDataFormat.LIBRARY50,
@@ -543,6 +548,7 @@ class ReaderM4ContractTest {
             restoreApplyHandler = { error("apply failed") }
             backupRestoreHandler = { params ->
                 M4RuntimeStorageBackupRestoreData(
+                    operationId = params.operationId,
                     backupId = params.backupId,
                     sha256 = params.expectedSha256,
                     format = M4RuntimeStorageBackupRestoreDataFormat.LIBRARY50,
@@ -722,6 +728,7 @@ class ReaderM4ContractTest {
                 format = M4RuntimeStorageBackupCreateDataFormat.LIBRARY50,
                 schemaUserVersion = M4RuntimeStorageBackupCreateDataSchemaUserVersion.V50,
                 bytes = 1,
+                liveProof = testLiveDbProof().toProtocol(),
             )
         }
     }
@@ -773,6 +780,7 @@ private class FakeTransport : ReaderM4Transport {
     var coreInfoHandler: suspend () -> CoreInfoData = { unsupported() }
     var backupCreateHandler: suspend () -> M4RuntimeStorageBackupCreateData = { unsupported() }
     var backupRestoreHandler: suspend (M4RuntimeStorageBackupRestoreParams) -> M4RuntimeStorageBackupRestoreData = { unsupported() }
+    var backupRestoreStatusHandler: suspend (M4RuntimeStorageBackupRestoreStatusParams) -> M4RuntimeStorageBackupRestoreStatusData = { unsupported() }
 
     override suspend fun inspect(params: M4LibraryPackageInspectParams) = inspectHandler(params)
     override suspend fun restoreApply(params: M4LibraryPackageRestoreApplyParams) = restoreApplyHandler(params)
@@ -784,6 +792,7 @@ private class FakeTransport : ReaderM4Transport {
     override suspend fun coreInfo() = coreInfoHandler()
     override suspend fun backupCreate() = backupCreateHandler()
     override suspend fun backupRestore(params: M4RuntimeStorageBackupRestoreParams) = backupRestoreHandler(params)
+    override suspend fun backupRestoreStatus(params: M4RuntimeStorageBackupRestoreStatusParams) = backupRestoreStatusHandler(params)
 
     private fun unsupported(): Nothing = error("Unexpected M4 transport call")
 }

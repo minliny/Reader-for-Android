@@ -15,10 +15,16 @@ import com.reader.core.protocol.M4LibraryResourceRestoreStatusParams
 import com.reader.core.protocol.M4RuntimeStorageBackupCreateData
 import com.reader.core.protocol.M4RuntimeStorageBackupRestoreData
 import com.reader.core.protocol.M4RuntimeStorageBackupRestoreParams
+import com.reader.core.protocol.M4RuntimeStorageBackupRestoreStatusData
+import com.reader.core.protocol.M4RuntimeStorageBackupRestoreStatusParams
 import io.reader.rebuild.features.settings.READER_M4_EXACT47_SOURCE_GROUPS_UNSUPPORTED
+import io.reader.rebuild.features.settings.READER_M4_ROLLBACK_HISTORICAL
+import io.reader.rebuild.features.settings.READER_M4_ROLLBACK_NOT_COMMITTED
+import io.reader.rebuild.features.settings.READER_M4_ROLLBACK_UNKNOWN
 import io.reader.rebuild.features.settings.ReaderM4LiveDatabaseProof
 import io.reader.rebuild.features.settings.ReaderM4LiveDbObserver
 import io.reader.rebuild.features.settings.ReaderM4ParentStatus
+import io.reader.rebuild.features.settings.ReaderM4PhysicalRollbackStatus
 import io.reader.rebuild.features.settings.ReaderM4ResourceBatchFailure
 import io.reader.rebuild.features.settings.ReaderM4ResourceBatchResult
 import io.reader.rebuild.features.settings.ReaderM4ResourceParseData
@@ -210,6 +216,53 @@ class ReaderM4RestoreOutcomeTest {
             portableBase.copy(resourceRecoveryState = ReaderM4ResourceRecoveryState.COMPLETE),
         ).restoreOutcome(resumed = false) as ReaderM4RestoreOutcome.Failure
         assertTrue(portableComplete.text.contains("完整回滚"))
+
+        val physicalReconciledCurrent = ReaderM4RestoreCompletion(
+            ReaderM4RestoreReceipt.from(
+                journal(ReaderM4RestorePhase.ROLLED_BACK, null),
+                resumed = true,
+                reconciledAfterLostTerminal = true,
+                rollbackStatus = ReaderM4PhysicalRollbackStatus.CURRENT,
+            ),
+            null,
+        ).restoreOutcome(resumed = true)
+        assertTrue(physicalReconciledCurrent is ReaderM4RestoreOutcome.Notice)
+
+        val physicalReconciledHistorical = ReaderM4RestoreCompletion(
+            ReaderM4RestoreReceipt.from(
+                journal(ReaderM4RestorePhase.ROLLED_BACK, null),
+                resumed = true,
+                reconciledAfterLostTerminal = true,
+                failureCode = READER_M4_ROLLBACK_HISTORICAL,
+                rollbackStatus = ReaderM4PhysicalRollbackStatus.HISTORICAL,
+            ),
+            null,
+        ).restoreOutcome(resumed = true)
+        assertTrue(physicalReconciledHistorical is ReaderM4RestoreOutcome.Notice)
+
+        val notCommitted = ReaderM4RestoreCompletion(
+            ReaderM4RestoreReceipt.from(
+                journal(ReaderM4RestorePhase.PREPARED, null).copy(rollbackRequested = true),
+                resumed = true,
+                failureCode = READER_M4_ROLLBACK_NOT_COMMITTED,
+                rollbackStatus = ReaderM4PhysicalRollbackStatus.NOT_COMMITTED,
+            ),
+            null,
+        ).restoreOutcome(resumed = true) as ReaderM4RestoreOutcome.Notice
+        assertTrue(notCommitted.text.contains("重新回滚"))
+        assertTrue(notCommitted.text.contains("保留当前书库"))
+
+        val unknown = ReaderM4RestoreCompletion(
+            ReaderM4RestoreReceipt.from(
+                journal(ReaderM4RestorePhase.PREPARED, null).copy(rollbackRequested = true),
+                resumed = true,
+                failureCode = READER_M4_ROLLBACK_UNKNOWN,
+                rollbackStatus = ReaderM4PhysicalRollbackStatus.UNKNOWN,
+            ),
+            null,
+        ).restoreOutcome(resumed = true) as ReaderM4RestoreOutcome.Notice
+        assertTrue(unknown.text.contains("重新回滚"))
+        assertTrue(unknown.text.contains("保留当前书库"))
     }
 
     @Test
@@ -310,6 +363,10 @@ private class HistoricalStatusTransport : ReaderM4Transport {
 
     override suspend fun backupRestore(params: M4RuntimeStorageBackupRestoreParams): M4RuntimeStorageBackupRestoreData =
         unsupported()
+
+    override suspend fun backupRestoreStatus(
+        params: M4RuntimeStorageBackupRestoreStatusParams,
+    ): M4RuntimeStorageBackupRestoreStatusData = unsupported()
 
     private fun unsupported(): Nothing = error("Unexpected M4 transport call")
 }

@@ -145,3 +145,65 @@ internal class ReaderShareService(
         }
     }
 }
+
+internal object ReaderM4ShareNames {
+    private val invalid = Regex("[\\\\/:*?\"<>|\\u0000-\\u001F\\u007F]")
+
+    fun normalizedExtension(extension: String): String {
+        val normalized = extension.trim().lowercase().removePrefix(".")
+        if (normalized !in READER_M4_SHARE_EXTENSIONS) {
+            throw ReaderM4ValidationException("SHARE_EXTENSION")
+        }
+        return normalized
+    }
+
+    fun safeName(displayName: String, extension: String): String {
+        val ext = normalizedExtension(extension)
+        val base = displayName.replace('\\', '/').substringAfterLast('/')
+            .replace(invalid, "_")
+            .trim()
+            .trimStart('.')
+            .ifBlank { "shared" }
+        val lower = base.lowercase()
+        val withoutExtension = if (lower.endsWith(".$ext")) base.dropLast(ext.length + 1) else {
+            val dot = base.lastIndexOf('.')
+            if (dot > 0 && base.substring(dot + 1).matches(Regex("[A-Za-z0-9]{1,8}"))) base.substring(0, dot) else base
+        }
+        val stem = withoutExtension.trim().trimStart('.').ifBlank { "shared" }
+        val bounded = takeCodePoints(stem, 80).ifBlank { "shared" }
+        val name = "$bounded.$ext"
+        if (name == "." || name == ".." || !safeFileName(name)) {
+            throw ReaderM4ValidationException("SHARE_NAME")
+        }
+        return name
+    }
+
+    fun safeFileName(name: String): Boolean =
+        name.isNotEmpty() && name != "." && name != ".." && name.trim() == name &&
+            !name.contains('/') && !name.contains('\\') && name.none { it.isISOControl() }
+
+    fun mimeType(extension: String): String = when (extension) {
+        "txt" -> "text/plain"
+        "epub" -> "application/epub+zip"
+        "mobi" -> "application/x-mobipocket-ebook"
+        "azw" -> "application/vnd.amazon.ebook"
+        "html" -> "text/html"
+        "md" -> "text/markdown"
+        "json" -> "application/json"
+        else -> throw ReaderM4ValidationException("SHARE_EXTENSION")
+    }
+
+    private fun takeCodePoints(value: String, maximumBytes: Int): String {
+        if (value.toByteArray(Charsets.UTF_8).size <= maximumBytes) return value
+        var end = 0
+        var bytes = 0
+        while (end < value.length) {
+            val codePoint = value.codePointAt(end)
+            val width = if (codePoint <= 0x7f) 1 else if (codePoint <= 0x7ff) 2 else if (codePoint <= 0xffff) 3 else 4
+            if (bytes + width > maximumBytes) break
+            bytes += width
+            end += Character.charCount(codePoint)
+        }
+        return value.substring(0, end)
+    }
+}

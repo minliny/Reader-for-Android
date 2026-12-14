@@ -31,6 +31,7 @@ internal class RecordingTransport(
     @Volatile var backupCreateRejectedReason: String? = null
     @Volatile var lastBackupCreate: M4RuntimeStorageBackupCreateData? = null
     @Volatile var backupRestoreCalls = 0
+    @Volatile var backupRestoreStatusCalls = 0
     @Volatile var restoreApplyCalls = 0
     @Volatile var restoreApplyDelegated = 0
     @Volatile var lastRestoreApply: M4LibraryPackageRestoreApplyParams? = null
@@ -144,6 +145,14 @@ internal class RecordingTransport(
         calls += "runtime.storage.backup.restore"
         backupRestoreCalls++
         return delegate.backupRestore(params)
+    }
+
+    override suspend fun backupRestoreStatus(
+        params: M4RuntimeStorageBackupRestoreStatusParams,
+    ): M4RuntimeStorageBackupRestoreStatusData {
+        calls += "runtime.storage.backup.restore.status"
+        backupRestoreStatusCalls++
+        return delegate.backupRestoreStatus(params)
     }
 }
 

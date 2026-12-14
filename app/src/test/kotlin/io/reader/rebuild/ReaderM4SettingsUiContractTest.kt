@@ -136,6 +136,20 @@ class ReaderM4SettingsUiContractTest {
     }
 
     @Test
+    fun productSettingsExposePhysicalRollbackRetryKeepLibraryAndStaleReconfirm() {
+        val content = source("io/reader/rebuild/features/settings/ReaderM4SettingsContent.kt")
+
+        assertTrue(content.contains("testTag(ReaderM4SettingsTags.RETRY_ROLLBACK)"))
+        assertTrue(content.contains("testTag(ReaderM4SettingsTags.KEEP_LIBRARY)"))
+        assertTrue(content.contains("coordinator.rollbackExplicit("))
+        assertTrue(content.contains("coordinator.keepCurrentLibrary()"))
+        assertTrue(content.contains("ReaderM4RollbackLiveProofStaleException"))
+        assertTrue(content.contains("备份之后的更改将被丢弃"))
+        assertTrue(content.contains("重新回滚"))
+        assertTrue(content.contains("保留当前书库"))
+    }
+
+    @Test
     fun wideSettingsKeepAllSectionsComposedAndExposeAccessibleTabNavigation() {
         val wide = source("io/reader/rebuild/features/settings/ReaderWideSettings.kt")
 
