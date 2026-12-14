@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.reader.core.protocol.M2SourceCheckReportContentKind
 import com.reader.core.protocol.M2SourceCheckReportStepsItem
 import com.reader.core.protocol.M2SourceCheckReportStepsItemLevel as Level
 import com.reader.core.protocol.M2SourceCheckReportStepsItemStatus as Status
@@ -135,8 +136,8 @@ internal fun SourceDiagnosticContent(row: SourceReportRow) {
                         }
                         if (step.executed) Text("耗时 ${step.durationMs} ms",
                             style = readerTextStyle(Metrics.rowDetail), color = colors.secondaryText)
-                        step.reason?.let { reason ->
-                            Text(diagnostic(reason), style = readerTextStyle(Metrics.rowDetail), color = colors.secondaryText)
+                        sourceDiagnosticText(step.status, step.reason, report.contentKind)?.let { diagnostic ->
+                            Text(diagnostic, style = readerTextStyle(Metrics.rowDetail), color = colors.secondaryText)
                         }
                     }
                 }
@@ -187,12 +188,35 @@ private fun SourceReportFilter.tint(): Color = with(LocalReaderColors.current) {
     }
 }
 
-private fun diagnostic(reason: String) = when (reason) {
-    "SOURCE_DISABLED" -> "书源已停用"
-    "HTTP_ERROR" -> "服务响应失败"
-    "TIMEOUT" -> "请求超时"
-    "CAPABILITY_UNAVAILABLE" -> "所需平台能力不可用"
-    "LOGIN_REQUIRED" -> "需要登录后重新检测"
-    "no_search_results" -> "没有找到匹配结果"
-    else -> "可检查当前层级规则后重新检测。"
+internal fun sourceDiagnosticText(
+    status: Status,
+    reason: String?,
+    contentKind: M2SourceCheckReportContentKind? = null,
+): String? {
+    if (status == Status.NOT_SUPPORTED) {
+        return when (contentKind) {
+            M2SourceCheckReportContentKind.IMAGE ->
+                "当前为图片/漫画内容，纯文本阅读器暂不支持正文文本校验。"
+            M2SourceCheckReportContentKind.URL_ONLY ->
+                "当前仅返回外部链接，纯文本阅读器暂不支持正文文本校验。"
+            M2SourceCheckReportContentKind.AUDIO ->
+                "当前为有声/音频内容，纯文本阅读器暂不支持正文文本校验。"
+            else -> "该书源内容类型当前不支持纯文本校验。"
+        }
+    }
+    if (reason == null) return null
+    return when (reason) {
+        "network" -> "网络请求或连接失败，请检查网络环境或站点连通性后重试。"
+        "login" -> "书源需要登录验证，请先登录账号后再重新检测。"
+        "storage" -> "本地书源数据读取异常，请确认书源已保存后重试。"
+        "request" -> "请求构造失败，请检查搜索或请求规则配置。"
+        "parse" -> "规则解析失败，未提取到预期内容，请检查当前层级规则。"
+        "SOURCE_DISABLED" -> "书源已停用"
+        "HTTP_ERROR" -> "服务响应失败"
+        "TIMEOUT" -> "请求超时"
+        "CAPABILITY_UNAVAILABLE" -> "所需平台能力不可用"
+        "LOGIN_REQUIRED" -> "需要登录后重新检测"
+        "no_search_results" -> "没有找到匹配结果"
+        else -> "可检查当前层级规则后重新检测。"
+    }
 }
