@@ -36,13 +36,52 @@ def is_ancestor(repo, ancestor, descendant):
     return result.returncode == 0
 
 
+def verify_asset_completeness(output_paths):
+    for folder in ('reader_ebook_runtime', 'reader_design'):
+        asset_path = MAIN / 'assets' / folder
+        actual_resources = {str(path.relative_to(ROOT)) for path in (ROOT / asset_path).glob('**/*') if path.is_file()}
+        expected_resources = {p for p in output_paths if p.startswith(str(asset_path) + '/')}
+        if actual_resources != expected_resources:
+            raise SystemExit(f'Asset inventory drift under {asset_path}: actual={sorted(actual_resources)} expected={sorted(expected_resources)}')
+
+
+def check_manifest(pins):
+    manifest_path = ROOT / 'pinned-inputs.sha256.json'
+    metadata = json.loads(manifest_path.read_bytes())
+    if metadata.get('pins') != pins:
+        raise SystemExit(f'pins.json {pins} does not match pinned-inputs.sha256.json {metadata.get("pins")}')
+    for key in ('core', 'ui', 'harmony'):
+        value = pins.get(key)
+        if not isinstance(value, str) or len(value) != 40 or any(ch not in '0123456789abcdef' for ch in value):
+            raise SystemExit(f'Invalid 40-char pin for {key}: {value!r}')
+    if metadata.get('manifestDrift') != []:
+        raise SystemExit(f'Recorded manifestDrift is non-empty: {metadata.get("manifestDrift")}')
+    outputs = metadata.get('outputs')
+    if not isinstance(outputs, dict) or not outputs:
+        raise SystemExit('Missing outputs table in pinned-inputs.sha256.json')
+    mismatches = []
+    for target, entry in outputs.items():
+        absolute = ROOT / target
+        expected_sha = entry.get('sha256') if isinstance(entry, dict) else None
+        if not absolute.is_file() or not expected_sha or sha(absolute.read_bytes()) != expected_sha:
+            mismatches.append(target)
+    if mismatches:
+        raise SystemExit('Pinned output drift: ' + ', '.join(mismatches))
+    verify_asset_completeness(outputs.keys())
+    print(f'{len(outputs)} pinned output hashes verified against local manifest (cross-repo Git object check NOT_RUN)')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--write', action='store_true')
     mode.add_argument('--check', action='store_true')
+    mode.add_argument('--check-manifest', action='store_true')
     args = parser.parse_args()
     pins = json.loads((ROOT / 'pins.json').read_bytes())
+    if args.check_manifest:
+        check_manifest(pins)
+        return
     sources = dict(core='Reader-Core', ui='Reader-UI', harmony='Reader-for-HarmonyOS')
 
     def blob(which, path):
@@ -137,10 +176,7 @@ def main():
         data = b''.join(lines[start:start + 800])
         outputs[str(target)] = {'source': f'core:{storage_fixture}[part {number}]', 'sha256': sha(data)}
         update(target, data)
-    for folder in ('reader_ebook_runtime', 'reader_design'):
-        asset_path = MAIN / 'assets' / folder
-        actual_resources = {str(path.relative_to(ROOT)) for path in (ROOT / asset_path).glob('**/*') if path.is_file()}
-        assert actual_resources == {p for p in outputs if p.startswith(str(asset_path) + '/')}, actual_resources
+    verify_asset_completeness(outputs.keys())
     metadata = {'pins': pins, 'harmonyPairedCore': harmony_paired_core,
                 'uiRuntimeHarmonyCommit': manifest.get('harmonyCommit'),
                 'manifestDrift': manifest_drift,

@@ -1,0 +1,96 @@
+name: Android CI
+
+on:
+  pull_request:
+    branches: ['main']
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: ['main']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static-and-hygiene:
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check layout, dependency direction, and 800-line ceiling
+        run: python3 scripts/check-layout.py
+      - name: Check pinned manifest and synced assets
+        run: |
+          if [[ -d ../Reader-Core/.git && -d ../Reader-UI/.git && -d ../Reader-for-HarmonyOS/.git ]]; then
+            python3 scripts/sync-pinned.py --check
+          else
+            python3 scripts/sync-pinned.py --check-manifest
+          fi
+      - name: Check shell scripts with shellcheck
+        run: |
+          shellcheck scripts/gradle.sh scripts/build-host-jni.sh app/src/androidTest/host/run-m2.sh app/src/androidTest/host/run-m4.sh
+          shellcheck -S error scripts/*.sh app/src/androidTest/host/*.sh
+      - name: Report static evidence boundary
+        if: always()
+        run: |
+          cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          ### Android Static & Hygiene Boundary
+          - `scripts/check-layout.py`: executed.
+          - `scripts/sync-pinned.py`: `--check-manifest` verifies `pins.json` and all 54 local `pinned-inputs.sha256.json` outputs; cross-repo `--check` against `Reader-Core`, `Reader-UI`, and `Reader-for-HarmonyOS` is `NOT_RUN` when sibling checkouts are absent.
+          EOF
+
+  jvm-unit-tests:
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK 36 compile platform and build-tools
+        run: |
+          sdk_root="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_HOME="$sdk_root"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -d "$ANDROID_HOME/platforms/android-36" || ! -d "$ANDROID_HOME/build-tools/36.1.0" ]]; then
+            { yes || true; } | "$sdkmanager" --licenses >/dev/null
+            "$sdkmanager" --install "platforms;android-36" "build-tools;36.1.0"
+          fi
+      - uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3
+        with:
+          gradle-version: '8.13'
+      - name: Run pure JVM unit tests (no native JNI or Robolectric required)
+        run: |
+          bash scripts/gradle.sh -x checkPinnedInputs :app:testDebugUnitTest \
+            --tests "io.reader.rebuild.MangaImageDecoderPolicyTest" \
+            --tests "io.reader.rebuild.ReaderM4ContractTest" \
+            --tests "io.reader.rebuild.ReaderM4IdentityContractTest" \
+            --tests "io.reader.rebuild.ReaderM4PortableFallbackTest" \
+            --tests "io.reader.rebuild.ReaderM4RestoreOutcomeTest" \
+            --tests "io.reader.rebuild.ReaderM4SettingsUiContractTest" \
+            --tests "io.reader.rebuild.SpeechAudioRequestTest" \
+            --tests "io.reader.rebuild.design.TransientToastStateTest" \
+            --tests "io.reader.rebuild.features.library.BookReferenceMediaAndDownloadTest" \
+            --tests "io.reader.rebuild.features.reading.TextScalarMapTest" \
+            --tests "io.reader.rebuild.features.source.SourceReportSummaryTest" \
+            --tests "io.reader.rebuild.goldens.GoldenModeContractTest"
+      - name: Report JVM test evidence boundary
+        if: always()
+        run: |
+          cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          ### Android Pure JVM Unit Test Boundary
+          - Executed: 12 pure JVM unit test suites (`MangaImageDecoderPolicyTest`, `ReaderM4ContractTest`, `ReaderM4IdentityContractTest`, `ReaderM4PortableFallbackTest`, `ReaderM4RestoreOutcomeTest`, `ReaderM4SettingsUiContractTest`, `SpeechAudioRequestTest`, `TransientToastStateTest`, `BookReferenceMediaAndDownloadTest`, `TextScalarMapTest`, `SourceReportSummaryTest`, `GoldenModeContractTest`).
+          - `NOT_RUN` in standalone CI: native Core JNI unit tests (`NativeCoreTest`, `M1RecoveryTest`, `M1M2ReadingRecoveryTest`, `M2CoordinatorTest`, `M2HostNetworkTest`, `M2SourceV9Test`, `ReaderM4PreviewBindingTest`, `ReaderM4RollbackAuthorizationTest`), Robolectric/Skia tests (`ReaderShareServiceTest`, `StaticLayoutTest`, `ReaderGoldenTest`), APK build/signing, and AVD/device instrumentation (`run-m1`..`run-m4`).
+          EOF

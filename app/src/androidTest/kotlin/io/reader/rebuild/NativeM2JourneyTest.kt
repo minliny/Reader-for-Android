@@ -3,6 +3,7 @@ package io.reader.rebuild
 import android.app.Activity
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.os.Process
 import android.system.Os
 import android.system.OsConstants
@@ -94,14 +95,23 @@ class NativeM2JourneyTest {
     private val context = runner.targetContext
     private val args = InstrumentationRegistry.getArguments()
     private val origin = "http://127.0.0.1:${requireNotNull(args.getString("readerM2Port")).toInt().also { require(it in 1024..65535) }}"
-    private val home = File(context.filesDir, "instrumentation-m2/${requireNotNull(args.getString("readerM2Run"))
-        .also { require(it.matches(Regex("[a-zA-Z0-9_-]{1,64}"))) }}")
+    private val run = requireNotNull(args.getString("readerM2Run")).also {
+        require(it.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}"))) {
+            "readerM2Run must be 1-64 safe characters starting with a letter or digit"
+        }
+    }
+    private val phase = args.getString("readerM2Phase")?.also {
+        require(it == PHASE_WRITE || it == PHASE_COLD) { "readerM2Phase must be write or cold" }
+    }
+    private val home = File(context.filesDir, "instrumentation-m2/$run")
     private val title = "受控回环书"
     private val alpha = Source("$origin/book/alpha")
     private val beta = Source("$origin/book/beta")
 
     @Test fun writeThroughRealAndroidHostAndCore() = runBlocking {
+        check(phase == null || phase == PHASE_WRITE) { "Expected phase $PHASE_WRITE, got $phase" }
         check(home.mkdirs()) { "Use a new instrumentation run directory" }
+        publishMarker("M2_NATIVE_PHASE pid=${Process.myPid()} run=$run phase=$PHASE_WRITE")
         hosted { core, network ->
             val sources = SourceManagementCoordinator(core, network)
             verifyHost(core)
@@ -145,7 +155,7 @@ class NativeM2JourneyTest {
             val added = v2.changes.single { it.kind == M2RuleSubUpdateChangeKind.ADDED }
             check(added.sourceId == "$origin/book/extra")
             check(sources.confirmSubscription(v2, listOf(added.sourceId)) is M2RulesMutationReceiptRuleSubUpdateApplyV1)
-            println("M2_NATIVE_SOURCE pid=${Process.myPid()} import=2 group=derived conditionalConflict=true levels=L1-L5 scopedClear=true subscription=2")
+            publishMarker("M2_NATIVE_SOURCE pid=${Process.myPid()} run=$run import=2 group=derived conditionalConflict=true levels=L1-L5 scopedClear=true subscription=2")
 
             val search = SearchCoordinator(core)
             val books = try {
@@ -205,7 +215,7 @@ class NativeM2JourneyTest {
                 currentChapterTitle = cached.body.chapterTitle, currentChapterIndex = 0, updatedAt = 1_800_000_000_000L),
                 scalar = 14)
             check(switched.scalar == 14L && switched.catalog.book == OnlineBookKey(beta.id, beta.bookId))
-            println("M2_NATIVE_ONLINE pid=${Process.myPid()} search=true searchReferenceDetail=true toc=4 onlineBody=true failedRefreshRetains=true offlineCache=true switchedScalar=${switched.scalar}")
+            publishMarker("M2_NATIVE_ONLINE pid=${Process.myPid()} run=$run search=true searchReferenceDetail=true toc=4 onlineBody=true failedRefreshRetains=true offlineCache=true switchedScalar=${switched.scalar}")
 
             verifyDownloads(core, reading)
             check(sources.delete(listOf(beta.id)) is M2RulesMutationReceiptSourceDelete)
@@ -217,8 +227,10 @@ class NativeM2JourneyTest {
     }
 
     @Test fun coldProcessRestoresExactSourceScalarAndOriginalDownload() = runBlocking {
+        check(phase == null || phase == PHASE_COLD) { "Expected phase $PHASE_COLD, got $phase" }
         val writer = File(home, "writer-pid").readText().toInt()
         check(writer != Process.myPid())
+        publishMarker("M2_NATIVE_PHASE pid=${Process.myPid()} run=$run phase=$PHASE_COLD")
         hosted { core, _ ->
             val reading = OnlineReadingCoordinator(core)
             check(core.call(ReaderM1.bookshelfGet, BookshelfGetParams(beta.id, beta.bookId)).book != null)
@@ -235,7 +247,7 @@ class NativeM2JourneyTest {
                 check(receipt.phase == M2DownloadOperationReceiptPhase.SETTLED &&
                     receipt.binding.operationId == original.operationId &&
                     receipt.binding.payloadFingerprint == File(home, "download-payload").readText())
-                println("M2_NATIVE_COLD pid=${Process.myPid()} writer=$writer source=beta scalar=14 cache=true action=${receipt.binding.operationId} exactPayload=true")
+                publishMarker("M2_NATIVE_COLD pid=${Process.myPid()} run=$run writer=$writer source=beta scalar=14 cache=true action=${receipt.binding.operationId} exactPayload=true")
             } finally {
                 downloads.close()
             }
@@ -274,7 +286,7 @@ class NativeM2JourneyTest {
                 check(status.chapters.single { it.chapterIndex == 3L }.state == M2CacheChapterState.CANCELLED)
                 File(home, "download-request").writeText(ReaderProtocolJson.encodeToString(range))
                 File(home, "download-payload").writeText(settled.binding.payloadFingerprint)
-                println("M2_NATIVE_DOWNLOAD request=$requestId panelRetiredOwner=true lifecycle=paused,resumed,cancelled completed=1 exactPayload=${settled.binding.payloadFingerprint}")
+                publishMarker("M2_NATIVE_DOWNLOAD pid=${Process.myPid()} run=$run request=$requestId panelRetiredOwner=true lifecycle=paused,resumed,cancelled completed=1 exactPayload=${settled.binding.payloadFingerprint}")
             } finally {
                 control(core, "release")
             }
@@ -305,13 +317,13 @@ class NativeM2JourneyTest {
             M2HostMediaDownloadRequest(url = "$origin/media", rangeStart = 7, rangeEnd = 131086, maxBytes = 132_000)))
         check(media.statusCode == 206L && media.byteLength == 131080L)
         check(File(requireNotNull(media.tempPath)).readBytes().contentEquals(ByteArray(131080) { ((it + 7) % 251).toByte() }))
-        println("M2_NATIVE_HTTP pid=${Process.myPid()} gbk=${encoded.body} http503=true partial=${media.byteLength} cancelled=true")
+        publishMarker("M2_NATIVE_HTTP pid=${Process.myPid()} run=$run gbk=${encoded.body} http503=true partial=${media.byteLength} cancelled=true")
         val web = core.call(ReaderM2.runtimeHostSmokeWebViewEvaluateJavaScript, M2WebViewEvaluateJavaScriptSmokeParams(
             params = M2HostWebViewEvaluateJavaScriptRequest(
                 document = M2HostWebViewDocumentHtml(body = "<title>Reader 原生后台求值</title>", baseUrl = "$origin/ready"),
                 javaScript = "document.title", timeoutMillis = 8_000)))
         check(web.value == JsonPrimitive("Reader 原生后台求值"))
-        println("M2_NATIVE_HOST pid=${Process.myPid()} gbk=${encoded.body} http503=true partial=${media.byteLength} webEval=true cancelled=true")
+        publishMarker("M2_NATIVE_HOST pid=${Process.myPid()} run=$run gbk=${encoded.body} http503=true partial=${media.byteLength} webEval=true cancelled=true")
     }
 
     private suspend fun verifyLogin(core: CoreRuntimeActor, sources: SourceManagementCoordinator, network: NetworkAndWebHost) {
@@ -353,7 +365,7 @@ class NativeM2JourneyTest {
             network.finishLogin(session)
             check(session.navigation.value.retired &&
                 "browser_alpha=fromWeb" in requireNotNull(core.http("$origin/cookies", alpha.id).body))
-            println("M2_NATIVE_LOGIN pid=${Process.myPid()} platformWebView=true hostToWeb=true webToOkHttp=true sourceIsolation=true backgroundProfileIsolated=true history=true reload=true browserFinished=true")
+            publishMarker("M2_NATIVE_LOGIN pid=${Process.myPid()} run=$run platformWebView=true hostToWeb=true webToOkHttp=true sourceIsolation=true backgroundProfileIsolated=true history=true reload=true browserFinished=true")
         } finally {
             network.revokeLogin(alpha.id)
             withContext(Dispatchers.Main) { activity?.finish() }
@@ -395,12 +407,12 @@ class NativeM2JourneyTest {
                 check(runtime.info.buildIdentity.gitCommit == BuildConfig.PINNED_CORE_COMMIT)
                 val layout = requireNotNull(runtime.admitted.observation.layout)
                 check(runtime.info.sqliteUserVersion == 50L && layout.layoutId == "reader-sqlite-50-remote")
-                println("M2_NATIVE_TARGET pid=${Process.myPid()} api=${Build.VERSION.SDK_INT} pageSize=${Os.sysconf(OsConstants._SC_PAGESIZE)}" +
+                publishMarker("M2_NATIVE_TARGET pid=${Process.myPid()} run=$run api=${Build.VERSION.SDK_INT} pageSize=${Os.sysconf(OsConstants._SC_PAGESIZE)}" +
                     " webView=${WebView.getCurrentWebViewPackage()?.versionName} layout=${layout.layoutId}")
                 try {
                     block(runtime.core, network)
                 } catch (failure: CoreRejected) {
-                    println("M2_NATIVE_REJECT pid=${Process.myPid()} detail=${failure.detail}")
+                    publishMarker("M2_NATIVE_REJECT pid=${Process.myPid()} run=$run detail=${failure.detail}")
                     throw failure
                 }
             } finally {
@@ -412,8 +424,22 @@ class NativeM2JourneyTest {
         }
     }
 
+    private fun publishMarker(marker: String) {
+        // Status 2 reports progress on this am instrument -r stream.
+        InstrumentationRegistry.getInstrumentation().sendStatus(
+            2,
+            Bundle().apply { putString("readerM2Marker", marker) },
+        )
+        println(marker)
+    }
+
     private inner class Source(val id: String) {
         val bookId = "$id/detail"
         fun directory() = M2BookTocParams(sourceId = id, bookId = bookId, tocUrl = "$id/toc")
+    }
+
+    private companion object {
+        const val PHASE_WRITE = "write"
+        const val PHASE_COLD = "cold"
     }
 }

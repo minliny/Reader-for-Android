@@ -56,6 +56,10 @@ android {
     }
     testOptions.unitTests.isIncludeAndroidResources = true
     testOptions.unitTests.all {
+        val goldenCandidates = providers.environmentVariable("READER_GOLDEN_CANDIDATES").orNull
+        if (goldenCandidates.isNullOrBlank()) {
+            it.exclude("**/ReaderGoldenCandidateRecorder*")
+        }
         it.jvmArgs("-Xcheck:jni", "-Djava.library.path=${nativeHostOutput.dir("host-jni/lib").asFile}")
         it.systemProperty("reader.fixture", file("src/androidTest/assets/fixtures/m1-window.epub").absolutePath)
         it.systemProperty("reader.hostFixtures", file("src/test/resources/m1").absolutePath)
