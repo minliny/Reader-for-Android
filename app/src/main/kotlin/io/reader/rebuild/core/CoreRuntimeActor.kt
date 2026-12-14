@@ -66,7 +66,7 @@ internal interface HostCapabilities {
     fun discardUnsent(capability: ReaderHostCapability, reply: String) = Unit
 }
 
-internal class HostCapabilityRouter(vararg providers: HostCapabilities) : HostCapabilities {
+internal class HostCapabilityRouter(vararg providers: HostCapabilities) : StructuredHostCapabilities {
     private val routes = buildMap {
         for (provider in providers) {
             for (capability in provider.available) {
@@ -79,6 +79,11 @@ internal class HostCapabilityRouter(vararg providers: HostCapabilities) : HostCa
     override val extensions = providers.flatMap { it.extensions }.distinct().sorted()
     override suspend fun reply(capability: ReaderHostCapability, request: String, replyId: Long): String =
         routes.getValue(capability).reply(capability, request, replyId)
+    override suspend fun replyStructured(capability: ReaderHostCapability, request: String, replyId: Long): CoreHostReply =
+        when (val provider = routes.getValue(capability)) {
+            is StructuredHostCapabilities -> provider.replyStructured(capability, request, replyId)
+            else -> CoreHostReply.Json(provider.reply(capability, request, replyId))
+        }
     override suspend fun replyWithAssets(capability: ReaderHostCapability, request: String, replyId: Long,
         assets: CoreMangaAssets): String = routes.getValue(capability).replyWithAssets(capability, request, replyId, assets)
     override fun discardUnsent(capability: ReaderHostCapability, reply: String) =
@@ -98,6 +103,7 @@ private data class EventHeader(
 internal class CoreRuntimeActor private constructor(
     private val binding: ReaderCoreRuntime,
     private val host: HostCapabilities,
+    private val rawHttpAdapter: RawHttpCompletionAdapter,
     private val report: (Throwable) -> Unit,
 ) {
     val runtimeId: UUID = UUID.randomUUID()
@@ -237,13 +243,17 @@ internal class CoreRuntimeActor private constructor(
         val id = nextId.incrementAndGet()
         val completion = try {
             if (capability == ReaderHostCapability.MANGA_RESOURCE_TRANSFER) {
-                host.replyWithAssets(capability, wire, id, CoreMangaAssets(binding, original, operationId))
-            } else host.reply(capability, wire, id)
+                CoreHostReply.Json(host.replyWithAssets(capability, wire, id, CoreMangaAssets(binding, original, operationId)))
+            } else if (host is StructuredHostCapabilities) {
+                host.replyStructured(capability, wire, id)
+            } else {
+                CoreHostReply.Json(host.reply(capability, wire, id))
+            }
         } catch (_: CancellationException) {
             return
         } catch (failure: Exception) {
-            ReaderM1.hostError.encode(id, HostErrorParams(operationId,
-                ReaderCoreError(ReaderErrorCode.INTERNAL, failure.message ?: "Host request failed", false)))
+            CoreHostReply.Json(ReaderM1.hostError.encode(id, HostErrorParams(operationId,
+                ReaderCoreError(ReaderErrorCode.INTERNAL, failure.message ?: "Host request failed", false))))
         }
         var delivered = false
         try {
@@ -253,7 +263,10 @@ internal class CoreRuntimeActor private constructor(
                         val key = RequestIdentity(runtimeId, id)
                         hostReplies[key] = original
                         try {
-                            binding.send(completion)
+                            when (completion) {
+                                is CoreHostReply.Json -> binding.send(completion.command)
+                                is CoreHostReply.RawHttp -> rawHttpAdapter.send(binding, id, completion.completion)
+                            }
                             delivered = true
                         } catch (failure: Exception) {
                             hostReplies.remove(key)
@@ -266,7 +279,7 @@ internal class CoreRuntimeActor private constructor(
         } catch (failure: Exception) {
             report(failure)
         } finally {
-            if (!delivered) host.discardUnsent(capability, completion)
+            if (!delivered && completion is CoreHostReply.Json) host.discardUnsent(capability, completion.command)
         }
     }
 
@@ -323,7 +336,15 @@ internal class CoreRuntimeActor private constructor(
             wire,
         )
 
-        suspend fun open(config: ReaderRuntimeConfig, host: HostCapabilities, report: (Throwable) -> Unit): CoreRuntimeActor {
+        suspend fun open(config: ReaderRuntimeConfig, host: HostCapabilities, report: (Throwable) -> Unit): CoreRuntimeActor =
+            open(config, host, DefaultRawHttpCompletionAdapter, report)
+
+        suspend fun open(
+            config: ReaderRuntimeConfig,
+            host: HostCapabilities,
+            rawHttpAdapter: RawHttpCompletionAdapter,
+            report: (Throwable) -> Unit,
+        ): CoreRuntimeActor {
             var opened: CoreRuntimeActor? = null
             try {
                 return withContext(Dispatchers.IO) {
@@ -334,7 +355,7 @@ internal class CoreRuntimeActor private constructor(
                         binding.close()
                         throw failure
                     }
-                    val runtime = CoreRuntimeActor(binding, host, report)
+                    val runtime = CoreRuntimeActor(binding, host, rawHttpAdapter, report)
                     opened = runtime
                     val manifest = runtime.call(ReaderM1.runtimeSetHostCapabilities, RuntimeSetHostCapabilitiesParams(
                         capabilities = host.available.sortedBy { it.wireValue }, platform = "android",

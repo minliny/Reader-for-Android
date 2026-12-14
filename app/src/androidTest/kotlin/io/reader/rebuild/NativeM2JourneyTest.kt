@@ -299,9 +299,8 @@ class NativeM2JourneyTest {
         val encoded = core.call(ReaderM2.runtimeHostSmokeHttpExecute, M2HttpExecuteSmokeParams(params =
             M2HostHttpRequest(url = "$origin/echo", method = "POST", body = JsonPrimitive("中文"), charset = "GBK")))
         check(encoded.body == "d6d0cec4")
-        val status = expectRejection { core.http("$origin/503") }
-        check(status.detail.details?.host?.diagnostics?.code?.wireValue == "HTTP_ERROR") { status.detail.toString() }
-        check(status.detail.details?.host?.diagnostics?.details?.get("status") == JsonPrimitive(503))
+        val unavailable = core.http("$origin/503")
+        check(unavailable.status == 503L && unavailable.body == "controlled unavailable")
         control(core, "hold")
         try {
             val original = core.submit(ReaderM2.runtimeHostSmokeHttpExecute, M2HttpExecuteSmokeParams(params =

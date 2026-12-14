@@ -1,10 +1,13 @@
 package io.reader.rebuild.host.network
 
-import com.reader.core.ReaderCoreRuntime
 import com.reader.core.protocol.M2HostHttpCookie
 import com.reader.core.protocol.M2HostHttpRedirect
 import com.reader.core.protocol.M2HostHttpRequest
 import com.reader.core.protocol.M2HostHttpResponse
+import com.reader.core.protocol.M2HostHttpSession
+import com.reader.core.protocol.ReaderProtocolJson
+import io.reader.rebuild.core.RawHttpCompletion
+import io.reader.rebuild.core.decodeHttpText
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.time.Instant
@@ -15,10 +18,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Cookie
@@ -35,6 +40,100 @@ internal const val HTTP_BYTES = 8L * 1024 * 1024
 private val redirectsWithLocation = setOf(300, 301, 302, 303, 307, 308)
 private val credentialHeaders = listOf("Authorization", "Cookie", "Proxy-Authorization")
 
+internal fun isBinaryContentType(contentType: String?): Boolean {
+    if (contentType == null) return false
+    val mediaType = contentType.substringBefore(';').trim().lowercase()
+    return mediaType.startsWith("image/") ||
+        mediaType.startsWith("audio/") ||
+        mediaType.startsWith("video/") ||
+        mediaType.startsWith("font/") ||
+        mediaType == "application/octet-stream" ||
+        mediaType == "application/pdf" ||
+        mediaType == "application/zip" ||
+        mediaType == "application/gzip"
+}
+
+internal data class HttpRawResponse(
+    val status: Long,
+    val headers: JsonObject,
+    val finalUrl: String,
+    val requestCharset: String?,
+    val contentType: String?,
+    val bodyBytes: ByteArray,
+    val responseAsset: Boolean,
+    val session: M2HostHttpSession?,
+    val redirects: List<M2HostHttpRedirect>,
+    val cookies: List<M2HostHttpCookie>,
+) {
+    fun isBinaryOrAsset(): Boolean = responseAsset || (bodyBytes.isNotEmpty() && isBinaryContentType(contentType))
+
+    /** Serializes Core `http_completion.rs` metadata without `body`, `bodyBase64`, or `bodyAsset`. */
+    fun toMetadataJson(): String {
+        val metadata = buildJsonObject {
+            put("status", JsonPrimitive(status))
+            put("headers", headers)
+            put("finalUrl", JsonPrimitive(finalUrl))
+            requestCharset?.takeIf { it.isNotBlank() }?.let { put("charsetHint", JsonPrimitive(it)) }
+            session?.let { put("session", ReaderProtocolJson.encodeToJsonElement(M2HostHttpSession.serializer(), it)) }
+            put("redirects", ReaderProtocolJson.encodeToJsonElement(ListSerializer(M2HostHttpRedirect.serializer()), redirects))
+            put("cookies", ReaderProtocolJson.encodeToJsonElement(ListSerializer(M2HostHttpCookie.serializer()), cookies))
+        }
+        return ReaderProtocolJson.encodeToString(JsonObject.serializer(), metadata)
+    }
+
+    fun toRawCompletion(operationId: Long): RawHttpCompletion =
+        RawHttpCompletion(operationId, toMetadataJson(), bodyBytes, contentType, requestCharset)
+
+    fun toHttpResponse(): M2HostHttpResponse {
+        val (body, charsetName, bodyBase64) = if (isBinaryOrAsset()) {
+            Triple("", Charsets.UTF_8.name(), Base64.getEncoder().encodeToString(bodyBytes))
+        } else {
+            val (decoded, resolved) = decodeHttpText(bodyBytes, contentType, requestCharset)
+            Triple(decoded, resolved, null)
+        }
+        return M2HostHttpResponse(
+            body = body,
+            status = status,
+            headers = headers,
+            finalUrl = finalUrl,
+            charsetHint = charsetName,
+            bodyBase64 = bodyBase64,
+            session = session,
+            redirects = redirects,
+            cookies = cookies,
+        )
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is HttpRawResponse) return false
+        return status == other.status &&
+            headers == other.headers &&
+            finalUrl == other.finalUrl &&
+            requestCharset == other.requestCharset &&
+            contentType == other.contentType &&
+            bodyBytes.contentEquals(other.bodyBytes) &&
+            responseAsset == other.responseAsset &&
+            session == other.session &&
+            redirects == other.redirects &&
+            cookies == other.cookies
+    }
+
+    override fun hashCode(): Int {
+        var result = status.hashCode()
+        result = 31 * result + headers.hashCode()
+        result = 31 * result + finalUrl.hashCode()
+        result = 31 * result + (requestCharset?.hashCode() ?: 0)
+        result = 31 * result + (contentType?.hashCode() ?: 0)
+        result = 31 * result + bodyBytes.contentHashCode()
+        result = 31 * result + responseAsset.hashCode()
+        result = 31 * result + (session?.hashCode() ?: 0)
+        result = 31 * result + redirects.hashCode()
+        result = 31 * result + cookies.hashCode()
+        return result
+    }
+}
+
 internal class OkHttpNetwork {
     private val client = OkHttpClient.Builder()
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
@@ -48,36 +147,58 @@ internal class OkHttpNetwork {
         val redirect: M2HostHttpRedirect? = null)
 
     suspend fun fetch(model: M2HostHttpRequest, jar: PersistentCookieJar?): M2HostHttpResponse =
-        capture(model, jar) { response, redirectTrace, cookies ->
-            if (response.code >= 400) throw NetworkHostFailure.http(response.code)
+        fetchRaw(model, jar).toHttpResponse()
+
+    suspend fun fetchRaw(model: M2HostHttpRequest, jar: PersistentCookieJar?): HttpRawResponse =
+        executeWithRetry(
+            model,
+            jar,
+            shouldRetryResult = { raw -> NetworkHostFailure.http(raw.status.toInt()).retryable },
+        ) { response, redirectTrace, cookies ->
             val data = response.body.readBounded(HTTP_BYTES)
-            val charset = runCatching { response.body.contentType()?.charset(Charsets.UTF_8) }.getOrNull()
-                ?: Charsets.UTF_8
-            val text = if (model.responseAsset == true) "" else String(data, charset)
-            M2HostHttpResponse(body = text, status = response.code.toLong(), headers = response.headers.wire(),
-                finalUrl = response.request.url.toString(), charsetHint = charset.name(),
-                bodyBase64 = if (model.responseAsset == true) Base64.getEncoder().encodeToString(data) else null,
-                session = model.session, redirects = redirectTrace, cookies = cookies.map(::wireCookie))
+            HttpRawResponse(
+                status = response.code.toLong(),
+                headers = response.headers.wire(),
+                finalUrl = response.request.url.toString(),
+                requestCharset = model.charset,
+                contentType = response.header("Content-Type"),
+                bodyBytes = data,
+                responseAsset = model.responseAsset == true,
+                session = model.session,
+                redirects = redirectTrace,
+                cookies = cookies.map(::wireCookie),
+            )
         }
 
     suspend fun <T : Any> capture(model: M2HostHttpRequest, jar: PersistentCookieJar?,
-        receive: (Response, List<M2HostHttpRedirect>, List<Cookie>) -> T): T {
+        receive: (Response, List<M2HostHttpRedirect>, List<Cookie>) -> T): T =
+        executeWithRetry(model, jar, receive = receive)
+
+    private suspend fun <T : Any> executeWithRetry(
+        model: M2HostHttpRequest,
+        jar: PersistentCookieJar?,
+        shouldRetryResult: (T) -> Boolean = { false },
+        receive: (Response, List<M2HostHttpRedirect>, List<Cookie>) -> T,
+    ): T {
         val request = request(model)
         val attempts = (model.retry?.maxAttempts ?: 1).coerceIn(1, 8).toInt()
+        val backoffMs = (model.retry?.backoffMillis ?: 0).coerceIn(0, 60_000)
         return withTimeout(timeoutMillis(model.timeoutMs)) {
             var lastFailure: NetworkHostFailure? = null
             repeat(attempts) { attempt ->
+                val isLast = attempt + 1 == attempts
                 try {
-                    return@withTimeout exchange(request, jar, model.followRedirects ?: true,
+                    val result = exchange(request, jar, model.followRedirects ?: true,
                         (model.maxRedirects ?: 10).coerceIn(0, 20).toInt(), model.timeoutMs, map = receive)
+                    if (isLast || !shouldRetryResult(result)) return@withTimeout result
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
                     val failure = NetworkHostFailure.classified(error)
-                    if (!failure.retryable || attempt + 1 == attempts) throw failure
+                    if (!failure.retryable || isLast) throw failure
                     lastFailure = failure
-                    delay((model.retry?.backoffMillis ?: 0).coerceIn(0, 60_000))
                 }
+                delay(backoffMs)
             }
             throw checkNotNull(lastFailure)
         }
@@ -138,22 +259,31 @@ internal class OkHttpNetwork {
 
     private fun request(model: M2HostHttpRequest): Request {
         val builder = Request.Builder().url(httpUrl(model.url))
-        model.headers?.forEach { (name, value) -> builder.header(name, value.headerValue()) }
+        var explicitContentType: String? = null
+        model.headers?.forEach { (name, value) ->
+            val headerValue = value.headerValue()
+            builder.header(name, headerValue)
+            if (name.equals("Content-Type", ignoreCase = true)) explicitContentType = headerValue
+        }
         val verb = (model.method ?: "GET").uppercase()
         val demandBody = verb in setOf("POST", "PUT", "PATCH", "PROPPATCH", "REPORT")
         val charset = model.charset ?: "UTF-8"
-        val body = model.body?.let { value ->
-            if (value is kotlinx.serialization.json.JsonPrimitive && value.isString) value.content else value.toString()
-        }?.takeIf { it.isNotEmpty() || demandBody }
-        val bytes = body?.let {
-            try {
-                ReaderCoreRuntime.encodeText(it, charset, HTTP_BYTES)
-            } catch (_: Exception) {
-                throw NetworkHostFailure.invalid("Core refused request character encoding")
+        val encoded = HttpRequestBody.encode(model.body, charset, HTTP_BYTES)
+        val bodyBytes = when {
+            encoded != null && encoded.contentType != null -> encoded.bytes
+            encoded != null && (encoded.bytes.isNotEmpty() || demandBody) -> encoded.bytes
+            demandBody -> ByteArray(0)
+            else -> null
+        }
+        val requestBody = bodyBytes?.let { bytes ->
+            val media = when {
+                encoded?.contentType?.startsWith("multipart/form-data;") == true -> encoded.contentType
+                else -> explicitContentType ?: encoded?.contentType ?: "text/plain; charset=$charset"
             }
-        } ?: if (demandBody) ByteArray(0) else null
-        val media = builder.build().header("Content-Type") ?: "text/plain; charset=$charset"
-        return builder.method(verb, bytes?.toRequestBody(media.toMediaTypeOrNull())).build()
+            builder.header("Content-Type", media)
+            bytes.toRequestBody(media.toMediaTypeOrNull())
+        }
+        return builder.method(verb, requestBody).build()
     }
 }
 
