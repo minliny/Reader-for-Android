@@ -1,12 +1,34 @@
 package io.reader.rebuild.features.settings
 
 import com.reader.core.NativeCoreBridge
+import com.reader.core.protocol.M4RuntimeStorageBackupRestoreStatusDataStatus
+import com.reader.core.protocol.M4RuntimeStorageLiveDatabaseProof
 import java.io.File
 import org.json.JSONObject
 
-internal const val READER_M4_ROLLBACK_AUTHORIZATION_REQUIRED = "RESTORE_ROLLBACK_AUTHORIZATION_REQUIRED"
 internal const val READER_M4_LEGACY_ROLLBACK_BLOCKED = "RESTORE_LEGACY_ROLLBACK_BLOCKED"
-internal const val READER_M4_ROLLBACK_LIVE_DB_CHANGED = "RESTORE_ROLLBACK_LIVE_DB_CHANGED"
+internal const val READER_M4_ROLLBACK_NOT_COMMITTED = "RESTORE_ROLLBACK_NOT_COMMITTED"
+internal const val READER_M4_ROLLBACK_UNKNOWN = "RESTORE_ROLLBACK_UNKNOWN"
+internal const val READER_M4_ROLLBACK_HISTORICAL = "RESTORE_ROLLBACK_HISTORICAL"
+
+internal enum class ReaderM4PhysicalRollbackStatus(val wire: String) {
+    CURRENT("current"),
+    HISTORICAL("historical"),
+    NOT_COMMITTED("notCommitted"),
+    UNKNOWN("unknown"),
+}
+
+internal fun M4RuntimeStorageBackupRestoreStatusDataStatus.toModel(): ReaderM4PhysicalRollbackStatus = when (this) {
+    M4RuntimeStorageBackupRestoreStatusDataStatus.CURRENT -> ReaderM4PhysicalRollbackStatus.CURRENT
+    M4RuntimeStorageBackupRestoreStatusDataStatus.HISTORICAL -> ReaderM4PhysicalRollbackStatus.HISTORICAL
+    M4RuntimeStorageBackupRestoreStatusDataStatus.NOT_COMMITTED -> ReaderM4PhysicalRollbackStatus.NOT_COMMITTED
+    M4RuntimeStorageBackupRestoreStatusDataStatus.UNKNOWN -> ReaderM4PhysicalRollbackStatus.UNKNOWN
+}
+
+internal class ReaderM4RollbackLiveProofStaleException(
+    val currentLiveDb: ReaderM4LiveDatabaseProof,
+    cause: Throwable,
+) : IllegalStateException("PHYSICAL_ROLLBACK_LIVE_PROOF_STALE", cause)
 
 internal data class ReaderM4LiveDatabaseProof(
     val databaseIdentity: String,
@@ -36,6 +58,14 @@ internal data class ReaderM4LiveDatabaseProof(
         .put("writerInstanceId", writerInstanceId)
         .put("writeGeneration", writeGeneration)
 
+    fun toProtocol(): M4RuntimeStorageLiveDatabaseProof = M4RuntimeStorageLiveDatabaseProof(
+        schemaVersion = 1L,
+        databaseIdentity = databaseIdentity,
+        libraryId = libraryId,
+        writerInstanceId = writerInstanceId,
+        writeGeneration = writeGeneration,
+    )
+
     companion object {
         private val WRITE_GENERATION_PATTERN = Regex("[0-9]{1,20}:[0-9a-f]{64}")
 
@@ -63,6 +93,18 @@ internal data class ReaderM4LiveDatabaseProof(
             )
         }
     }
+}
+
+internal fun M4RuntimeStorageLiveDatabaseProof.toModel(): ReaderM4LiveDatabaseProof {
+    if (schemaVersion != 1L) {
+        throw ReaderM4ValidationException("LIVE_DB_PROOF_SCHEMA")
+    }
+    return ReaderM4LiveDatabaseProof(
+        databaseIdentity = databaseIdentity,
+        libraryId = libraryId,
+        writerInstanceId = writerInstanceId,
+        writeGeneration = writeGeneration,
+    )
 }
 
 internal fun interface ReaderM4LiveDbObserver {

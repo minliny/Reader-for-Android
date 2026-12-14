@@ -141,6 +141,7 @@ class NativeM4JniTest {
             assertEquals(1, rollbackTransport.backupCreateCalls)
             assertEquals(0, rollbackTransport.backupRestoreCalls)
             val liveDbBeforeWrite = requireNotNull(rollbackCoordinator.currentJournal()?.rollbackLiveDb)
+            assertEquals(rollbackTransport.lastBackupCreate?.liveProof?.toModel(), liveDbBeforeWrite)
             assertEquals(liveDbBeforeWrite, rollbackCoordinator.observeLiveDatabase())
             val session = ReadingSessionCoordinator(source.core, FileAndAssetHost(File(sourceRoot, "Documents")))
             val chapter = session.text(imported.bookId, 0)
@@ -151,8 +152,8 @@ class NativeM4JniTest {
             val blocked = expectFailure("explicit rollback after post-backup write") {
                 rollbackCoordinator.rollbackExplicit(liveDbBeforeWrite, PASSWORD)
             }
-            assertTrue(blocked is ReaderM4ValidationException && blocked.message == READER_M4_ROLLBACK_LIVE_DB_CHANGED)
-            assertEquals(0, rollbackTransport.backupRestoreCalls)
+            assertTrue(blocked is ReaderM4RollbackLiveProofStaleException)
+            assertEquals(1, rollbackTransport.backupRestoreCalls)
             assertEquals(stateAfterWrite, libraryState(source, imported.bookId, imported.originalFile))
             assertTrue(rollbackCoordinator.clearTerminalJournal())
 
@@ -161,8 +162,7 @@ class NativeM4JniTest {
                 File(sourceRoot, "ExplicitRollbackM4/RestoreJournal"), explicitTransport)
             assertEquals(ReaderM4RestorePhase.FAILED, explicitCoordinator.prepare(exported.packageFile.readBytes(), PASSWORD).phase)
             assertEquals(0, explicitTransport.backupRestoreCalls)
-            val rollback = explicitCoordinator.rollbackExplicit(
-                requireNotNull(explicitCoordinator.currentJournal()?.rollbackLiveDb), PASSWORD)
+            val rollback = explicitCoordinator.rollbackExplicit(requireNotNull(explicitCoordinator.currentJournal()?.rollbackLiveDb), PASSWORD)
             assertEquals(ReaderM4RestorePhase.ROLLED_BACK, rollback.phase)
             assertTrue(rollback.commitStatus == null)
             assertEquals(1, explicitTransport.backupCreateCalls)

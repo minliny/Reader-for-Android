@@ -2,6 +2,7 @@ package io.reader.rebuild.features.settings
 
 import com.reader.core.protocol.M4LibraryPackageRestoreApplyDataStatus
 import com.reader.core.protocol.M4LibraryPackageRestoreStatusDataStatus
+import com.reader.core.protocol.ReaderErrorCode
 import io.reader.rebuild.core.CoreRejected
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -38,8 +39,13 @@ internal fun m4IsExact47SourceGroupRejection(error: Throwable): Boolean =
         .any { m4CoreStorageReason(it) == READER_M4_EXACT47_SOURCE_GROUPS_UNSUPPORTED }
 
 internal fun m4PhysicalBackupAllowsPortableFallback(error: CoreRejected): Boolean =
-    error.detail.code == com.reader.core.protocol.ReaderErrorCode.INVALID_PARAMS &&
+    error.detail.code == ReaderErrorCode.INVALID_PARAMS &&
         m4CoreReason(error) == READER_M4_PHYSICAL_BACKUP_INVALID
+
+internal fun m4IsPhysicalRestoreLiveProofStale(error: CoreRejected): Boolean =
+    error.detail.code == ReaderErrorCode.INVALID_PARAMS &&
+        m4CoreReason(error) == "physicalRestoreLiveProofStale" &&
+        m4CoreDetails(error)?.optBoolean("recoverable", true) != false
 
 private fun m4CoreStorageReason(error: CoreRejected): String? =
     m4CoreDetails(error)?.optString("storageReason")?.takeIf { it.isNotBlank() }
@@ -83,39 +89,6 @@ internal fun M4LibraryPackageRestoreApplyDataStatus.toParentStatus(
     return when (this) {
         M4LibraryPackageRestoreApplyDataStatus.COMMITTED_CURRENT -> ReaderM4ParentStatus.COMMITTED_CURRENT
         M4LibraryPackageRestoreApplyDataStatus.COMMITTED_HISTORICAL -> ReaderM4ParentStatus.COMMITTED_HISTORICAL
-    }
-}
-
-internal suspend fun validateM4PhysicalRollbackEvidence(
-    journal: ReaderM4RestoreJournal,
-    password: String,
-    inspectedRoot: File,
-    bridge: ReaderM4NativeBridge,
-    inspector: ReaderM4PackageInspector,
-    journalStore: ReaderM4RestoreJournalStore,
-): ReaderM4RestoreReceipt {
-    try {
-        // Core's read-only export is the data-dependent validation path:
-        // unknown/conflicting local evidence is rejected, and success
-        // proves the retained evidence is classifiable without mutating it.
-        val output = bridge.exportLibraryReadOnlyBytes(inspectedRoot.absolutePath, password)
-        val envelope = ReaderM4Json.parseExportEnvelope(output)
-        val inspection = inspector.inspect(envelope.contentBytes, password)
-        if (inspection.packageSha256 != envelope.packageSha256 ||
-            inspection.byteLength.toLong() != envelope.contentBytes.size.toLong()) {
-            throw ReaderM4ValidationException("RESOURCE_EVIDENCE_VALIDATION_IDENTITY")
-        }
-        val validated = journal.copy(resourceRecoveryState = ReaderM4ResourceRecoveryState.VALIDATED)
-        journalStore.write(validated)
-        return ReaderM4RestoreReceipt.from(validated, resumed = true)
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (_: Exception) {
-        return ReaderM4RestoreReceipt.from(
-            journal,
-            resumed = true,
-            failureCode = READER_M4_RESOURCE_EVIDENCE_VALIDATION_FAILED,
-        )
     }
 }
 

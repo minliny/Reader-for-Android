@@ -2,8 +2,6 @@ package io.reader.rebuild.features.settings
 
 import com.reader.core.protocol.M4LibraryPackageRestoreApplyParams
 import com.reader.core.protocol.M4LibraryPackageRestoreStatusParams
-import com.reader.core.protocol.M4RuntimeStorageBackupRestoreParams
-import io.reader.rebuild.core.CoreRejected
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -30,13 +28,6 @@ internal class ReaderM4RestoreService(
     private val transport: ReaderM4Transport,
     private val liveDbObserver: ReaderM4LiveDbObserver = AndroidReaderM4LiveDbObserver,
 ) {
-    private data class RollbackPoint(
-        val kind: ReaderM4RollbackKind,
-        val backupId: String,
-        val sha256: String,
-        val metadataSha256: String? = null,
-    )
-
     private val lock = Mutex()
     internal val packageCache = ReaderM4PackageCache(appCacheDirectory)
     private val snapshotCache = ReaderM4StorageSnapshotCache(appCacheDirectory)
@@ -68,8 +59,15 @@ internal class ReaderM4RestoreService(
                     throw ReaderM4ValidationException("RESTORE_PACKAGE_IDENTITY")
                 }
                 packageCache.verify(cached, inspection.packageSha256)
-                val rollbackPoint = createRollbackPoint(password)
-                val liveDb = liveDbObserver.observe(inspectedRoot)
+                val rollbackPoint = createM4RollbackPoint(
+                    password = password,
+                    inspectedRoot = inspectedRoot,
+                    transport = transport,
+                    bridge = bridge,
+                    packageCache = packageCache,
+                    snapshotCache = snapshotCache,
+                    inspector = inspector,
+                )
                 val journal = ReaderM4RestoreJournal(
                     operationId = operationId,
                     packageSha256 = inspection.packageSha256,
@@ -80,7 +78,7 @@ internal class ReaderM4RestoreService(
                     createdAtUnixMillis = clock(),
                     rollbackKind = rollbackPoint.kind,
                     resourceRecoveryTotal = inspection.localOriginals.size,
-                    rollbackLiveDb = liveDb,
+                    rollbackLiveDb = rollbackPoint.liveDb,
                 )
                 journalStore.write(journal)
                 advance(journal, password, resumed = false)
@@ -176,15 +174,21 @@ internal class ReaderM4RestoreService(
                 journal.phase != ReaderM4RestorePhase.FAILED) {
                 throw ReaderM4ValidationException("RESTORE_ROLLBACK_PHASE")
             }
-            val bound = journal.rollbackLiveDb
-                ?: throw ReaderM4ValidationException(READER_M4_ROLLBACK_AUTHORIZATION_REQUIRED)
-            if (bound != expectedLiveDb || liveDbObserver.observe(inspectedRoot) != bound) {
-                throw ReaderM4ValidationException(READER_M4_ROLLBACK_LIVE_DB_CHANGED)
-            }
             if (parentStatus(journal) != ReaderM4ParentStatus.MISSING) {
                 throw ReaderM4ValidationException("RESTORE_ALREADY_COMMITTED")
             }
-            rollback(journal, password, failureCode = journal.failureCode ?: "RESTORE_EXPLICIT_ROLLBACK")
+            if (journal.rollbackKind == ReaderM4RollbackKind.PHYSICAL && journal.rollbackRequested) {
+                val reconciled = reconcilePhysicalRollback(journal, password)
+                if (reconciled.phase == ReaderM4RestorePhase.ROLLED_BACK) {
+                    return@withContext reconciled
+                }
+            }
+            rollback(
+                journal,
+                password,
+                failureCode = journal.failureCode ?: "RESTORE_EXPLICIT_ROLLBACK",
+                expectedLiveDb = expectedLiveDb,
+            )
         }
     }
 
@@ -263,6 +267,13 @@ internal class ReaderM4RestoreService(
         withContext(Dispatchers.IO) {
             journalStore.read()?.let(::reconcileJournalFromRecoveryStore)
             journalStore.clearTerminal()
+        }
+    }
+
+    suspend fun keepCurrentLibrary(): Boolean = lock.withLock {
+        withContext(Dispatchers.IO) {
+            journalStore.read()?.let(::reconcileJournalFromRecoveryStore)
+            journalStore.abandonRollback()
         }
     }
 
@@ -361,13 +372,27 @@ internal class ReaderM4RestoreService(
         initial: ReaderM4RestoreJournal,
         password: String,
         failureCode: String,
+        expectedLiveDb: ReaderM4LiveDatabaseProof,
         cause: Exception? = null,
     ): ReaderM4RestoreReceipt {
         var journal = initial
-        if (journal.phase != ReaderM4RestorePhase.PREPARED || !journal.rollbackRequested) {
+        val rollbackOpId = if (journal.rollbackKind == ReaderM4RollbackKind.PHYSICAL) {
+            journal.rollbackOperationId ?: rollbackOperationId(journal)
+        } else {
+            journal.rollbackOperationId
+        }
+        val dispatchLiveDb = if (journal.rollbackKind == ReaderM4RollbackKind.PHYSICAL) {
+            expectedLiveDb
+        } else {
+            journal.rollbackDispatchLiveDb
+        }
+        if (journal.phase != ReaderM4RestorePhase.PREPARED || !journal.rollbackRequested ||
+            journal.rollbackOperationId != rollbackOpId || journal.rollbackDispatchLiveDb != dispatchLiveDb) {
             journal = journal.copy(
                 phase = ReaderM4RestorePhase.PREPARED,
                 rollbackRequested = true,
+                rollbackOperationId = rollbackOpId,
+                rollbackDispatchLiveDb = dispatchLiveDb,
                 failureCode = null,
             )
             journalStore.write(journal)
@@ -375,24 +400,23 @@ internal class ReaderM4RestoreService(
         try {
             when (journal.rollbackKind) {
                 ReaderM4RollbackKind.PHYSICAL -> {
-                    val evidence = restorePhysicalRollback(journal)
-                    journal = journal.copy(
-                        phase = ReaderM4RestorePhase.ROLLED_BACK,
-                        rollbackRequested = false,
-                        commitStatus = null,
-                        failureCode = null,
-                        resourceRecoveryState = if (evidence.requiresValidation) {
-                            ReaderM4ResourceRecoveryState.PENDING
-                        } else {
-                            ReaderM4ResourceRecoveryState.NOT_REQUIRED
-                        },
-                        resourceRecoveryTotal = 0,
-                        resourceRecoveryFinalized = 0,
-                        resourceRecoveryMetadataOnly = 0,
-                        resourceRecoverySuperseded = 0,
-                        rollbackResourceEvidence = evidence.takeIf { it.requiresValidation },
+                    val resolvedOpId = checkNotNull(rollbackOpId)
+                    val evidence = dispatchM4PhysicalRollback(
+                        initialJournal = initial,
+                        activeJournal = journal,
+                        operationId = resolvedOpId,
+                        expectedLiveDb = expectedLiveDb,
+                        inspectedRoot = inspectedRoot,
+                        transport = transport,
+                        liveDbObserver = liveDbObserver,
+                        journalStore = journalStore,
                     )
-                    journalStore.write(journal)
+                    journal = applyM4PhysicalRollbackReceipt(
+                        journal = journal,
+                        rollbackOperationId = resolvedOpId,
+                        evidence = evidence,
+                        journalStore = journalStore,
+                    )
                     return ReaderM4RestoreReceipt.from(journal, resumed = false, failureCode = failureCode)
                 }
                 ReaderM4RollbackKind.PORTABLE -> {
@@ -431,76 +455,13 @@ internal class ReaderM4RestoreService(
                     )
                 }
             }
+        } catch (stale: ReaderM4RollbackLiveProofStaleException) {
+            throw stale
         } catch (rollbackFailure: Exception) {
             val contextual = m4FailureWithContext(rollbackFailure)
             cause?.let(contextual::addSuppressed)
             throw ReaderM4PendingException(journal.operationId, journal.phase, contextual)
         }
-    }
-
-    private suspend fun createRollbackPoint(password: String): RollbackPoint {
-        val info = transport.coreInfo()
-        val format = info.storageFormat ?: throw ReaderM4ValidationException("ROLLBACK_CAPABILITIES_MISSING")
-        val capabilities = format.capabilities ?: throw ReaderM4ValidationException("ROLLBACK_CAPABILITIES_MISSING")
-        val rollback = ReaderM4RollbackCapabilities(
-            physicalBackup = capabilities.physicalBackup,
-            physicalRestore = capabilities.physicalRestore,
-            logicalExport = capabilities.logicalExport,
-            logicalRestore = capabilities.logicalRestore,
-        )
-        val backup = if (rollback.supportsPhysicalRollback()) {
-            try {
-                transport.backupCreate()
-            } catch (failure: CoreRejected) {
-                if (!m4PhysicalBackupAllowsPortableFallback(failure)) {
-                    throw failure
-                }
-                null
-            }
-        } else {
-            null
-        }
-        if (backup != null) {
-            if (!READER_M4_BACKUP_ID.matches(backup.backupId) || !READER_M4_HASH.matches(backup.sha256) ||
-                !ReaderM4Json.isSupportedBackupStorage(backup.format.wireValue, backup.schemaUserVersion.wireValue) ||
-                backup.bytes <= 0) {
-                throw ReaderM4ValidationException("BACKUP_RECEIPT")
-            }
-            return RollbackPoint(ReaderM4RollbackKind.PHYSICAL, backup.backupId, backup.sha256)
-        }
-        if (!format.portableSnapshotSupported || !rollback.supportsPortableRollback()) {
-            throw ReaderM4ValidationException("RESTORE_ROLLBACK_CAPABILITY")
-        }
-        val output = bridge.exportLibraryReadOnlyBytes(inspectedRoot.absolutePath, password)
-        val envelope = ReaderM4Json.parseExportEnvelope(output)
-        packageCache.store(envelope.contentBytes)
-        packageCache.verify(packageCache.fileFor(envelope.packageSha256), envelope.packageSha256)
-        inspector.inspect(envelope.contentBytes, password)
-        val snapshotSha256 = snapshotCache.store(transport.storageExport())
-        return RollbackPoint(
-            ReaderM4RollbackKind.PORTABLE,
-            "",
-            snapshotSha256,
-            envelope.packageSha256,
-        )
-    }
-
-    private suspend fun restorePhysicalRollback(
-        journal: ReaderM4RestoreJournal,
-    ): ReaderM4RollbackResourceEvidence {
-        val restored = transport.backupRestore(M4RuntimeStorageBackupRestoreParams(
-            backupId = journal.rollbackBackupId,
-            expectedSha256 = journal.rollbackBackupSha256,
-        ))
-        if (!restored.restored || restored.backupId != journal.rollbackBackupId ||
-            restored.sha256 != journal.rollbackBackupSha256 ||
-            !ReaderM4Json.isSupportedBackupStorage(restored.format.wireValue, restored.schemaUserVersion.wireValue)) {
-            throw ReaderM4ValidationException("ROLLBACK_RECEIPT")
-        }
-        return ReaderM4RollbackResourceEvidence(
-            restored.revokedResourceGrants,
-            restored.resourceEvidenceRequiringValidation,
-        )
     }
 
     private suspend fun restorePortableRollback(
@@ -702,13 +663,25 @@ internal class ReaderM4RestoreService(
         journal: ReaderM4RestoreJournal,
         password: String,
     ): ReaderM4RestoreReceipt {
-        val observed = parentStatus(journal)
+        val observed = try {
+            parentStatus(journal)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (journal.rollbackKind == ReaderM4RollbackKind.PHYSICAL) {
+                throw ReaderM4PendingException(journal.operationId, journal.phase, m4FailureWithContext(failure))
+            }
+            throw failure
+        }
         if (observed != ReaderM4ParentStatus.MISSING) {
             return ReaderM4RestoreReceipt.from(
                 committed(journal, observed),
                 resumed = true,
                 reconciledAfterLostTerminal = true,
             )
+        }
+        if (journal.rollbackKind == ReaderM4RollbackKind.PHYSICAL) {
+            return reconcilePhysicalRollback(journal, password)
         }
         if (journal.rollbackKind == ReaderM4RollbackKind.PORTABLE && journal.rollbackMetadataSha256 == null) {
             val rollbackStatus = parentStatus(rollbackOperationId(journal), journal.rollbackBackupSha256)
@@ -739,6 +712,20 @@ internal class ReaderM4RestoreService(
         }
         return terminalFailure(journal, resumed = true, code = READER_M4_LEGACY_ROLLBACK_BLOCKED)
     }
+
+    private suspend fun reconcilePhysicalRollback(
+        journal: ReaderM4RestoreJournal,
+        password: String,
+    ): ReaderM4RestoreReceipt = reconcileM4PhysicalRollbackStatus(
+        journal = journal,
+        rollbackOperationId = journal.rollbackOperationId ?: rollbackOperationId(journal),
+        password = password,
+        inspectedRoot = inspectedRoot,
+        bridge = bridge,
+        inspector = inspector,
+        journalStore = journalStore,
+        transport = transport,
+    )
 
     private fun terminalFailure(
         journal: ReaderM4RestoreJournal,

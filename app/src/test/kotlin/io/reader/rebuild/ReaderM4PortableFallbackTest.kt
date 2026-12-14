@@ -22,6 +22,8 @@ import com.reader.core.protocol.M4RuntimeStorageBackupCreateDataFormat
 import com.reader.core.protocol.M4RuntimeStorageBackupCreateDataSchemaUserVersion
 import com.reader.core.protocol.M4RuntimeStorageBackupRestoreData
 import com.reader.core.protocol.M4RuntimeStorageBackupRestoreParams
+import com.reader.core.protocol.M4RuntimeStorageBackupRestoreStatusData
+import com.reader.core.protocol.M4RuntimeStorageBackupRestoreStatusParams
 import com.reader.core.protocol.ReaderErrorCode
 import com.reader.core.protocol.ReaderM1Error
 import com.reader.core.protocol.ReaderM1ErrorDetails
@@ -404,6 +406,7 @@ class ReaderM4PortableFallbackTest {
                     format = M4RuntimeStorageBackupCreateDataFormat.LIBRARY47,
                     schemaUserVersion = M4RuntimeStorageBackupCreateDataSchemaUserVersion.V47,
                     bytes = 1,
+                    liveProof = testLiveDbProof().toProtocol(),
                 )
             }
             restoreApplyHandler = {
@@ -622,6 +625,10 @@ private class FallbackTransport : ReaderM4Transport {
         backupRestoreCalls++
         return unsupported()
     }
+
+    override suspend fun backupRestoreStatus(
+        params: M4RuntimeStorageBackupRestoreStatusParams,
+    ): M4RuntimeStorageBackupRestoreStatusData = unsupported()
 
     private fun coreInfoData() = CoreInfoData(
         abiVersion = 1,

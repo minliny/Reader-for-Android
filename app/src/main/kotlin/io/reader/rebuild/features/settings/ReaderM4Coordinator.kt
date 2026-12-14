@@ -101,6 +101,8 @@ internal class ReaderM4Coordinator(
 
     suspend fun clearTerminalJournal(): Boolean = important { restore.clearTerminalJournal() }
 
+    suspend fun keepCurrentLibrary(): Boolean = important { restore.keepCurrentLibrary() }
+
     suspend fun share(file: File, displayName: String, extension: String): ReaderM4ShareCopy =
         withContext(Dispatchers.IO) { shareService.copyFile(file, displayName, extension) }
 

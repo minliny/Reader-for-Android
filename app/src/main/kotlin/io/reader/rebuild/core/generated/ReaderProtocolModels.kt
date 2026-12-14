@@ -1,8 +1,8 @@
 // GENERATED FILE — DO NOT EDIT.
 // Generator: scripts/generate-protocol-bindings.mjs
 // Inputs and SHA-256 fingerprints:
-//   protocol/reader-command.schema.json  17f5aa36744c079ded5d999c84218908e4bc1a67c222f326c369dd645cac74fb
-//   protocol/reader-event.schema.json  3d32f95f2835f8fc1a45a68541284abf2a055ab7724765ec4bca3084a85af89e
+//   protocol/reader-command.schema.json  359671c6a466fbb427cf2a9c7727bd429aba31a57f5e5eeb7fff959c539765a7
+//   protocol/reader-event.schema.json  71f92173f23d32147e7e8a7a3df5479dc1e81bfd223683d5cad6392e4861623f
 //   protocol/reader-runtime-config.schema.json  25a1d92ed101ee6710c23577a4e560f3e2af07f0edf811600d95d7ef538c5239
 //   protocol/reader-m2-bindings.schema.json  c0b186444af2c1e8facaa385f27393d66e6a573be1d1399ba86831be93b339aa
 //   protocol/reader-m2-host.schema.json  f74615cd4fa59a1d5b284f36cc958fa05c55432e9d9d773a1540c2114de4ea98
@@ -15,7 +15,7 @@
 //   protocol/reader-m3-manga.schema.json  6b4f2724126b1beddd69192908ee690aca37f2b9775d2297c98fcabb49d115a7
 //   protocol/reader-m3-speech.schema.json  2b4f58a59c1329782fa90bd271217d2187a292171577cc9cb89cac1dbc54fed4
 //   protocol/reader-m3-reading-entry.schema.json  cb9f04605baf3975d109703c32da3e955aed6957d0f481757645be7a1691641e
-//   protocol/reader-m4-bindings.schema.json  04efa843744517f9f71d53804deb0a7ed908f3ac1f70fa4f0190875ce5c2066d
+//   protocol/reader-m4-bindings.schema.json  bb78c962b91c0a02fae8ceef042595650c739f6fc96a0f57cffedfb3b8a5c60f
 // Package: com.reader.core.protocol (new namespace; no conflict with the
 // hand-written com.reader.core JNI wrapper).
 @file:OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
@@ -41,7 +41,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
-/** Every command method declared by reader-command.schema.json (262). */
+/** Every command method declared by reader-command.schema.json (263). */
 @Serializable
 public enum class ReaderCommandMethod(public val wireValue: String) {
     @SerialName("book-highlight.create") BOOK_HIGHLIGHT_CREATE("book-highlight.create"),
@@ -222,6 +222,7 @@ public enum class ReaderCommandMethod(public val wireValue: String) {
     @SerialName("runtime.storage.apply") RUNTIME_STORAGE_APPLY("runtime.storage.apply"),
     @SerialName("runtime.storage.backup.create") RUNTIME_STORAGE_BACKUP_CREATE("runtime.storage.backup.create"),
     @SerialName("runtime.storage.backup.restore") RUNTIME_STORAGE_BACKUP_RESTORE("runtime.storage.backup.restore"),
+    @SerialName("runtime.storage.backup.restore.status") RUNTIME_STORAGE_BACKUP_RESTORE_STATUS("runtime.storage.backup.restore.status"),
     @SerialName("runtime.storage.export") RUNTIME_STORAGE_EXPORT("runtime.storage.export"),
     @SerialName("runtime.storage.flush") RUNTIME_STORAGE_FLUSH("runtime.storage.flush"),
     @SerialName("runtime.storage.restore") RUNTIME_STORAGE_RESTORE("runtime.storage.restore"),
@@ -560,6 +561,7 @@ public object ReaderResultDataDefs {
         "runtime.status" to "RuntimeStatusData",
         "runtime.storage.backup.create" to "RuntimeStorageBackupCreateData",
         "runtime.storage.backup.restore" to "RuntimeStorageBackupRestoreData",
+        "runtime.storage.backup.restore.status" to "RuntimeStorageBackupRestoreStatusData",
         "search-book.batch.get" to "SearchBookBatchGetData",
         "search-book.related" to "SearchBookRelatedData",
         "search.content" to "SearchContentData",

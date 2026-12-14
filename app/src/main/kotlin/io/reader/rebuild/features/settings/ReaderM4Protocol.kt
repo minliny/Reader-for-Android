@@ -22,6 +22,8 @@ import com.reader.core.protocol.M4LocalBookOriginalExpectationData
 import com.reader.core.protocol.M4RuntimeStorageBackupCreateData
 import com.reader.core.protocol.M4RuntimeStorageBackupRestoreData
 import com.reader.core.protocol.M4RuntimeStorageBackupRestoreParams
+import com.reader.core.protocol.M4RuntimeStorageBackupRestoreStatusData
+import com.reader.core.protocol.M4RuntimeStorageBackupRestoreStatusParams
 import com.reader.core.protocol.ReaderCommandMethod
 import com.reader.core.protocol.ReaderM1
 import com.reader.core.protocol.ReaderM4
@@ -52,6 +54,9 @@ internal interface ReaderM4Transport {
         error("runtime.storage.apply is unavailable")
     suspend fun backupCreate(): M4RuntimeStorageBackupCreateData
     suspend fun backupRestore(params: M4RuntimeStorageBackupRestoreParams): M4RuntimeStorageBackupRestoreData
+    suspend fun backupRestoreStatus(
+        params: M4RuntimeStorageBackupRestoreStatusParams,
+    ): M4RuntimeStorageBackupRestoreStatusData
 }
 
 internal class CoreReaderM4Transport(private val core: CoreRuntimeActor) : ReaderM4Transport {
@@ -93,6 +98,9 @@ internal class CoreReaderM4Transport(private val core: CoreRuntimeActor) : Reade
 
     override suspend fun backupRestore(params: M4RuntimeStorageBackupRestoreParams) =
         core.call(ReaderM4.runtimeStorageBackupRestore, params)
+
+    override suspend fun backupRestoreStatus(params: M4RuntimeStorageBackupRestoreStatusParams) =
+        core.call(ReaderM4.runtimeStorageBackupRestoreStatus, params)
 }
 
 @Serializable
