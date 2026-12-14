@@ -91,6 +91,7 @@ def main():
             assert not [p for p in names if re.fullmatch(r'META-INF/[^/]+\.(SF|RSA|DSA|EC)', p, re.I)], apk
             dex = b''.join(zipped.read(p) for p in names if re.fullmatch(r'classes\d*\.dex', p))
             for name in (b'NativeCoreTest', b'M2HostNetworkTest', b'M2CoordinatorTest', b'M2ColdDownload',
+                         b'Wave3AHttpClientTest', b'Wave3ASourceImportTest',
                          b'StaticLayoutTest', b'TextScalarMapTest', b'TransientToastStateTest', b'ReaderGoldenTest'):
                 assert b'/' + name + b';' not in dex, (apk, name)
             assert (b'Lio/reader/rebuild/EbookWebViewTest;' in dex) == test, apk

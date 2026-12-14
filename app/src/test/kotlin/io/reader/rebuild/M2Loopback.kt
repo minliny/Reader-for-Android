@@ -15,6 +15,7 @@ import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
+import java.net.URLDecoder
 import java.nio.file.Files
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -52,6 +53,7 @@ internal class M2Loopback : Closeable {
     private val crossOrigin = server()
     private val holds = ConcurrentHashMap<String, Hold>()
     private val status = ConcurrentHashMap<String, Int>()
+    private val overrides = ConcurrentHashMap<String, ScriptedResponse>()
     private val scripted = ConcurrentHashMap<String, ConcurrentLinkedQueue<ScriptedResponse>>()
     private val calls = ConcurrentHashMap<String, AtomicInteger>()
     @Volatile var subscriptionUpdate = false
@@ -74,6 +76,10 @@ internal class M2Loopback : Closeable {
     fun status(path: String, value: Int?) {
         if (value == null) status.remove(path) else status[path] = value
     }
+    fun override(path: String, code: Int, body: ByteArray, contentType: String) {
+        overrides[path] = ScriptedResponse(code, body, contentType)
+    }
+    fun clearOverride(path: String) { overrides.remove(path) }
     fun enqueue(path: String, code: Int, body: ByteArray, contentType: String = "text/plain; charset=utf-8") {
         scripted.computeIfAbsent(path) { ConcurrentLinkedQueue() }.add(ScriptedResponse(code, body, contentType))
     }
@@ -93,6 +99,10 @@ internal class M2Loopback : Closeable {
         try {
             holds[path]?.await()
             scripted[path]?.poll()?.let { custom ->
+                exchange.replyBytes(custom.status, custom.body, custom.contentType)
+                return
+            }
+            overrides[path]?.let { custom ->
                 exchange.replyBytes(custom.status, custom.body, custom.contentType)
                 return
             }
@@ -131,6 +141,26 @@ internal class M2Loopback : Closeable {
                     byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4),
                     "image/png",
                 )
+                "/host/binary-empty-200" -> exchange.replyBytes(200, ByteArray(0), "image/png")
+                "/host/binary-empty-204" -> exchange.replyBytes(204, ByteArray(0), "image/png")
+                "/host/gb18030-meta" -> exchange.replyBytes(
+                    200,
+                    "<meta charset='GB18030'>".toByteArray(Charsets.US_ASCII) +
+                        byteArrayOf(0x95.toByte(), 0x32, 0x82.toByte(), 0x36),
+                    "text/html",
+                )
+                "/host/big5-meta" -> exchange.replyBytes(
+                    200,
+                    "<meta charset=big5>".toByteArray(Charsets.US_ASCII) +
+                        byteArrayOf(0xA4.toByte(), 0xA4.toByte(), 0xA4.toByte(), 0xE5.toByte()),
+                    "text/html",
+                )
+                "/host/bom-utf8" -> exchange.replyBytes(
+                    200,
+                    byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + "中文BOM".toByteArray(Charsets.UTF_8),
+                    "text/html; charset=GBK",
+                )
+                "/host/import-doc" -> serveImportDoc(exchange)
                 "/host/redirect" -> {
                     exchange.responseHeaders.set("Location", "http://127.0.0.1:${crossOrigin.address.port}/credentials")
                     exchange.sendResponseHeaders(302, -1)
@@ -147,13 +177,58 @@ internal class M2Loopback : Closeable {
                     val selected = if (subscriptionUpdate) listOf(source("rules"), source("additional")) else listOf(source("rules"))
                     exchange.reply(200, ReaderProtocolJson.encodeToString(selected.map(SourceFixture::rule)), "application/json")
                 }
-                else -> books(path, exchange)
+                else -> serveOther(path, exchange)
             }
         } catch (_: IOException) {
             // A cancelled call or a refused oversized response closes the TCP stream.
         } finally {
             exchange.close()
         }
+    }
+
+    private fun serveImportDoc(exchange: HttpExchange) {
+        val params = exchange.requestURI.rawQuery.orEmpty()
+            .split('&')
+            .filter { it.isNotEmpty() }
+            .associate { pair ->
+                val key = URLDecoder.decode(pair.substringBefore('='), Charsets.UTF_8)
+                val value = URLDecoder.decode(pair.substringAfter('=', ""), Charsets.UTF_8)
+                key to value
+            }
+        val code = params["status"]?.toIntOrNull() ?: 200
+        val contentType = params["ct"] ?: "application/json; charset=utf-8"
+        val bom = params["bom"] == "true"
+        val body = when (params["kind"] ?: "valid") {
+            "valid" -> ReaderProtocolJson.encodeToString(listOf(source("imported").rule)).encodeToByteArray()
+            "sub" -> ReaderProtocolJson.encodeToString(listOf(source("subone").rule, source("subtwo").rule)).encodeToByteArray()
+            "empty" -> ByteArray(0)
+            "invalid-binary" -> byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4)
+            else -> throw IllegalArgumentException("Unknown import-doc kind")
+        }
+        val payload = if (bom) byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + body else body
+        exchange.replyBytes(code, payload, contentType)
+    }
+
+    private fun serveOther(path: String, exchange: HttpExchange) {
+        val statusError = Regex("/host/status-error/(401|403|503)/(binary|nonutf8)").matchEntire(path)
+        if (statusError != null) {
+            val code = statusError.groupValues[1].toInt()
+            if (statusError.groupValues[2] == "binary") {
+                exchange.replyBytes(
+                    code,
+                    byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0xFF.toByte(), 0xFE.toByte()),
+                    "image/png",
+                )
+            } else {
+                exchange.replyBytes(
+                    code,
+                    byteArrayOf(0x80.toByte(), 0xFF.toByte(), 0xFE.toByte(), 0xC3.toByte(), 0x28),
+                    "text/plain",
+                )
+            }
+            return
+        }
+        books(path, exchange)
     }
 
     private fun sendMedia(exchange: HttpExchange) {
@@ -228,8 +303,12 @@ private fun HttpExchange.reply(code: Int, text: String, type: String = "text/pla
 
 private fun HttpExchange.replyBytes(code: Int, data: ByteArray, type: String) {
     responseHeaders.set("Content-Type", type)
-    sendResponseHeaders(code, data.size.toLong())
-    responseBody.use { it.write(data) }
+    if (code == 204 && data.isEmpty()) {
+        sendResponseHeaders(code, -1)
+    } else {
+        sendResponseHeaders(code, data.size.toLong())
+        responseBody.use { it.write(data) }
+    }
 }
 
 internal object FixtureWebEvaluator : BackgroundWebEvaluator {

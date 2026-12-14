@@ -23,6 +23,10 @@ public final class NativeCoreBridge {
     public static final int MAX_LIBRARY_BACKUP_IDENTITY_OUTPUT_BYTES = 64 * 1024;
     /** `rc_library_live_database_proof_v1` output bound. */
     public static final int MAX_LIBRARY_LIVE_DATABASE_PROOF_OUTPUT_BYTES = 64 * 1024;
+    /** `rc_runtime_complete_host_request_bytes` raw body bound; mirrors the fixed C ABI. */
+    public static final int MAX_HTTP_RESPONSE_BYTES = 64 * 1024 * 1024;
+    /** `rc_runtime_complete_host_request_bytes` metadata JSON bound; mirrors the fixed C ABI. */
+    public static final int MAX_HTTP_RESPONSE_METADATA_BYTES = 16 * 1024 * 1024;
 
     static {
         System.loadLibrary("reader_core_jni");
@@ -250,6 +254,13 @@ public final class NativeCoreBridge {
         return nativeSend(handle, commandJson);
     }
 
+    static int completeHostRequestBytes(
+            long handle, long requestId, long operationId, byte[] metadataJson, byte[] body) {
+        requirePositive(requestId, "requestId");
+        requirePositive(operationId, "operationId");
+        return nativeCompleteHostRequestBytes(handle, requestId, operationId, metadataJson, body);
+    }
+
     static int cancel(long handle, long requestId) {
         return nativeCancel(handle, requestId);
     }
@@ -296,6 +307,9 @@ public final class NativeCoreBridge {
             long handle, long requestId, long operationId, long assetId);
 
     private static native int nativeSend(long handle, byte[] commandJson);
+
+    private static native int nativeCompleteHostRequestBytes(
+            long handle, long requestId, long operationId, byte[] metadataJson, byte[] body);
 
     private static native int nativeCancel(long handle, long requestId);
 

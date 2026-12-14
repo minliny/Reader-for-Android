@@ -7,9 +7,11 @@ import com.reader.core.protocol.M2HostHttpResponse
 import com.reader.core.protocol.M2HostHttpSession
 import com.reader.core.protocol.ReaderProtocolJson
 import io.reader.rebuild.core.RawHttpCompletion
-import io.reader.rebuild.core.decodeHttpText
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 import java.time.Instant
 import java.util.Base64
 import java.util.concurrent.TimeUnit
@@ -40,17 +42,51 @@ internal const val HTTP_BYTES = 8L * 1024 * 1024
 private val redirectsWithLocation = setOf(300, 301, 302, 303, 307, 308)
 private val credentialHeaders = listOf("Authorization", "Cookie", "Proxy-Authorization")
 
-internal fun isBinaryContentType(contentType: String?): Boolean {
+internal fun isExplicitNonDocumentMediaType(contentType: String?): Boolean {
     if (contentType == null) return false
     val mediaType = contentType.substringBefore(';').trim().lowercase()
     return mediaType.startsWith("image/") ||
         mediaType.startsWith("audio/") ||
         mediaType.startsWith("video/") ||
         mediaType.startsWith("font/") ||
-        mediaType == "application/octet-stream" ||
         mediaType == "application/pdf" ||
         mediaType == "application/zip" ||
         mediaType == "application/gzip"
+}
+
+internal fun isBinaryContentType(contentType: String?): Boolean =
+    isExplicitNonDocumentMediaType(contentType) ||
+        contentType?.substringBefore(';')?.trim()?.lowercase() == "application/octet-stream"
+
+internal fun decodeDocumentText(bodyBytes: ByteArray, contentType: String?): String {
+    if (isExplicitNonDocumentMediaType(contentType)) {
+        throw NetworkHostFailure.invalid("Document response has binary Content-Type")
+    }
+    if (bodyBytes.isEmpty()) {
+        throw NetworkHostFailure.invalid("Document response body is empty")
+    }
+    val offset = if (
+        bodyBytes.size >= 3 &&
+        bodyBytes[0] == 0xEF.toByte() &&
+        bodyBytes[1] == 0xBB.toByte() &&
+        bodyBytes[2] == 0xBF.toByte()
+    ) {
+        3
+    } else {
+        0
+    }
+    if (offset >= bodyBytes.size) {
+        throw NetworkHostFailure.invalid("Document response body is empty")
+    }
+    return try {
+        Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bodyBytes, offset, bodyBytes.size - offset))
+            .toString()
+    } catch (_: CharacterCodingException) {
+        throw NetworkHostFailure.invalid("Document response is not valid UTF-8")
+    }
 }
 
 internal data class HttpRawResponse(
@@ -84,25 +120,29 @@ internal data class HttpRawResponse(
     fun toRawCompletion(operationId: Long): RawHttpCompletion =
         RawHttpCompletion(operationId, toMetadataJson(), bodyBytes, contentType, requestCharset)
 
-    fun toHttpResponse(): M2HostHttpResponse {
-        val (body, charsetName, bodyBase64) = if (isBinaryOrAsset()) {
-            Triple("", Charsets.UTF_8.name(), if (bodyBytes.isEmpty()) null else Base64.getEncoder().encodeToString(bodyBytes))
-        } else {
-            val (decoded, resolved) = decodeHttpText(bodyBytes, contentType, requestCharset)
-            Triple(decoded, resolved, null)
-        }
-        return M2HostHttpResponse(
-            body = body,
-            status = status,
-            headers = headers,
-            finalUrl = finalUrl,
-            charsetHint = charsetName,
-            bodyBase64 = bodyBase64,
-            session = session,
-            redirects = redirects,
-            cookies = cookies,
-        )
-    }
+    fun toBinaryHttpResponse(): M2HostHttpResponse = M2HostHttpResponse(
+        body = "",
+        status = status,
+        headers = headers,
+        finalUrl = finalUrl,
+        charsetHint = Charsets.UTF_8.name(),
+        bodyBase64 = if (bodyBytes.isEmpty()) null else Base64.getEncoder().encodeToString(bodyBytes),
+        session = session,
+        redirects = redirects,
+        cookies = cookies,
+    )
+
+    fun toDocumentHttpResponse(): M2HostHttpResponse = M2HostHttpResponse(
+        body = decodeDocumentText(bodyBytes, contentType),
+        status = status,
+        headers = headers,
+        finalUrl = finalUrl,
+        charsetHint = Charsets.UTF_8.name(),
+        bodyBase64 = null,
+        session = session,
+        redirects = redirects,
+        cookies = cookies,
+    )
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -145,9 +185,6 @@ internal class OkHttpNetwork {
     }
     private data class NextHop<T>(val response: T? = null, val target: HttpUrl? = null, val next: Request? = null,
         val redirect: M2HostHttpRedirect? = null)
-
-    suspend fun fetch(model: M2HostHttpRequest, jar: PersistentCookieJar?): M2HostHttpResponse =
-        fetchRaw(model, jar).toHttpResponse()
 
     suspend fun fetchRaw(model: M2HostHttpRequest, jar: PersistentCookieJar?): HttpRawResponse =
         executeWithRetry(

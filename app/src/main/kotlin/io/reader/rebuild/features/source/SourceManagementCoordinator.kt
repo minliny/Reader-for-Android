@@ -2,7 +2,6 @@ package io.reader.rebuild.features.source
 
 import com.reader.core.protocol.EmptyParams
 import com.reader.core.protocol.M2EmptyParams
-import com.reader.core.protocol.M2HostHttpRequest
 import com.reader.core.protocol.M2ReadingOperationBinding
 import com.reader.core.protocol.M2RuleSubData
 import com.reader.core.protocol.M2RuleSubKeyParams
@@ -111,9 +110,7 @@ internal class SourceManagementCoordinator(
         preflightImportUrl(url).accepted
 
     suspend fun preflightImportUrl(url: String): SourceImportPreflight =
-        preflightImport(requireNotNull(network.fetch(M2HostHttpRequest(url = url, timeoutMs = 15_000)).body) {
-            "Book source response has no body"
-        })
+        preflightImport(network.fetchDocumentText(url, timeoutMs = 15_000))
 
     suspend fun previewImport(document: String): List<SourceImportPreview> {
         val preflight = preflightImport(document)
@@ -447,17 +444,13 @@ internal class SourceManagementCoordinator(
     suspend fun previewSubscription(id: Long, remoteDocument: String) =
         core.call(ReaderM2.ruleSubUpdatePreviewV1, M2RuleSubUpdatePreviewParams(id, remoteDocument))
     suspend fun fetchSubscriptionPreview(id: Long, url: String) =
-        previewSubscription(id, requireNotNull(network.fetch(M2HostHttpRequest(url = url, timeoutMs = 15_000)).body) {
-            "Subscription response has no body"
-        })
+        previewSubscription(id, network.fetchDocumentText(url, timeoutMs = 15_000))
 
     suspend fun fetchSubscriptionPreview(sub: M2RuleSubData): M2RuleSubUpdatePreviewData {
         require(sub.isBookSourceSubscription())
         val subscriptionUrl = requireNotNull(sub.url) { "Subscription URL is required" }
         val head = core.call(ReaderM2.rulesMutationQuery, M2RulesMutationQueryParams()).head
-        val document = requireNotNull(network.fetch(M2HostHttpRequest(url = subscriptionUrl, timeoutMs = 30_000)).body) {
-            "Subscription response has no body"
-        }
+        val document = network.fetchDocumentText(subscriptionUrl, timeoutMs = 30_000)
         val expected = M2RuleSubUpdatePreviewExpected(
             M2RuleSubPutParams(sub.id, sub.name, sub.url, sub.type, sub.customOrder, sub.autoUpdate, sub.update),
             head?.let { M2ReadingOperationBinding(it.operationId, it.sequence, it.payloadFingerprint) },

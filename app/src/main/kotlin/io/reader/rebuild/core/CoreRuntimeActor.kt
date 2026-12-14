@@ -1,13 +1,19 @@
 package io.reader.rebuild.core
 
+import com.reader.core.ReaderCoreException
 import com.reader.core.ReaderCoreRuntime
 import com.reader.core.protocol.HostErrorParams
+import com.reader.core.protocol.M2HostErrorCode
+import com.reader.core.protocol.M2HostErrorDiagnostics
+import com.reader.core.protocol.M2HostErrorParams
+import com.reader.core.protocol.M2HostErrorPhase
 import com.reader.core.protocol.ReaderCoreError
 import com.reader.core.protocol.ReaderErrorCode
 import com.reader.core.protocol.ReaderHostCapability
 import com.reader.core.protocol.ReaderM1
 import com.reader.core.protocol.ReaderM1Error
 import com.reader.core.protocol.ReaderM1ErrorEvent
+import com.reader.core.protocol.ReaderM2
 import com.reader.core.protocol.ReaderProtocolJson
 import com.reader.core.protocol.ReaderRPC
 import com.reader.core.protocol.ReaderRuntimeConfig
@@ -30,6 +36,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 
 internal data class RequestIdentity(val runtimeId: UUID, val requestId: Long)
 
@@ -103,7 +111,7 @@ private data class EventHeader(
 internal class CoreRuntimeActor private constructor(
     private val binding: ReaderCoreRuntime,
     private val host: HostCapabilities,
-    private val rawHttpAdapter: RawHttpCompletionAdapter,
+    private val onRawHttpCompletion: ((RawHttpCompletion) -> Unit)?,
     private val report: (Throwable) -> Unit,
 ) {
     val runtimeId: UUID = UUID.randomUUID()
@@ -265,7 +273,12 @@ internal class CoreRuntimeActor private constructor(
                         try {
                             when (completion) {
                                 is CoreHostReply.Json -> binding.send(completion.command)
-                                is CoreHostReply.RawHttp -> rawHttpAdapter.send(binding, id, completion.completion)
+                                is CoreHostReply.RawHttp -> deliverRawHttp(
+                                    original = original,
+                                    initialKey = key,
+                                    initialId = id,
+                                    completion = completion.completion,
+                                )
                             }
                             delivered = true
                         } catch (failure: Exception) {
@@ -280,6 +293,65 @@ internal class CoreRuntimeActor private constructor(
             report(failure)
         } finally {
             if (!delivered && completion is CoreHostReply.Json) host.discardUnsent(capability, completion.command)
+        }
+    }
+
+    private fun deliverRawHttp(
+        original: RequestIdentity,
+        initialKey: RequestIdentity,
+        initialId: Long,
+        completion: RawHttpCompletion,
+    ) {
+        onRawHttpCompletion?.invoke(completion)
+        try {
+            binding.completeHostRequestBytes(
+                completion.operationId,
+                completion.metadataJson,
+                completion.bodyBytes,
+                initialId,
+            )
+        } catch (failure: ReaderCoreException) {
+            if ((failure.status() == STATUS_INVALID_COMMAND || failure.status() == STATUS_RESOURCE_EXHAUSTED) &&
+                pending.containsKey(original)
+            ) {
+                hostReplies.remove(initialKey)
+                val errorId = nextId.incrementAndGet()
+                val errorKey = RequestIdentity(runtimeId, errorId)
+                val diagnostic = failure.lastError()?.message()?.takeIf { it.isNotBlank() }
+                    ?: failure.message?.takeIf { it.isNotBlank() }
+                    ?: "Host HTTP response rejected by Core"
+                val details = buildJsonObject {
+                    put("category", JsonPrimitive("HOST_HTTP_RESPONSE_INVALID"))
+                }
+                hostReplies[errorKey] = original
+                try {
+                    binding.send(
+                        ReaderM2.hostError.encode(
+                            errorId,
+                            M2HostErrorParams(
+                                operationId = completion.operationId,
+                                error = ReaderCoreError(
+                                    code = ReaderErrorCode.INTERNAL,
+                                    message = diagnostic,
+                                    retryable = false,
+                                    details = details,
+                                ),
+                                diagnostics = M2HostErrorDiagnostics(
+                                    code = M2HostErrorCode.INVALID_RESPONSE,
+                                    phase = M2HostErrorPhase.RESPONSE,
+                                    message = diagnostic,
+                                    details = details,
+                                ),
+                            ),
+                        ),
+                    )
+                } catch (sendFailure: Exception) {
+                    hostReplies.remove(errorKey)
+                    throw sendFailure
+                }
+            } else {
+                throw failure
+            }
         }
     }
 
@@ -331,18 +403,21 @@ internal class CoreRuntimeActor private constructor(
     }
 
     companion object {
+        private const val STATUS_INVALID_COMMAND = 3
+        private const val STATUS_RESOURCE_EXHAUSTED = 6
+
         private fun rejected(wire: String) = CoreRejected(
             ReaderProtocolJson.decodeFromString<ReaderM1ErrorEvent>(wire).error,
             wire,
         )
 
         suspend fun open(config: ReaderRuntimeConfig, host: HostCapabilities, report: (Throwable) -> Unit): CoreRuntimeActor =
-            open(config, host, DefaultRawHttpCompletionAdapter, report)
+            open(config, host, null, report)
 
         suspend fun open(
             config: ReaderRuntimeConfig,
             host: HostCapabilities,
-            rawHttpAdapter: RawHttpCompletionAdapter,
+            onRawHttpCompletion: ((RawHttpCompletion) -> Unit)?,
             report: (Throwable) -> Unit,
         ): CoreRuntimeActor {
             var opened: CoreRuntimeActor? = null
@@ -355,7 +430,7 @@ internal class CoreRuntimeActor private constructor(
                         binding.close()
                         throw failure
                     }
-                    val runtime = CoreRuntimeActor(binding, host, rawHttpAdapter, report)
+                    val runtime = CoreRuntimeActor(binding, host, onRawHttpCompletion, report)
                     opened = runtime
                     val manifest = runtime.call(ReaderM1.runtimeSetHostCapabilities, RuntimeSetHostCapabilitiesParams(
                         capabilities = host.available.sortedBy { it.wireValue }, platform = "android",

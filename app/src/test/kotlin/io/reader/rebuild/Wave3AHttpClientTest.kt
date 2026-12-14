@@ -21,12 +21,13 @@ import com.reader.core.protocol.ReaderHostCapability
 import com.reader.core.protocol.ReaderM2
 import com.reader.core.protocol.ReaderProtocolJson
 import com.reader.core.protocol.ReaderRuntimeConfig
+import io.reader.rebuild.core.CoreHostReply
 import io.reader.rebuild.core.CoreMangaAssets
 import io.reader.rebuild.core.CoreRuntimeActor
-import io.reader.rebuild.core.DefaultRawHttpCompletionAdapter
 import io.reader.rebuild.core.HostCapabilityRouter
 import io.reader.rebuild.core.RawHttpCompletion
 import io.reader.rebuild.core.RequestIdentity
+import io.reader.rebuild.core.StructuredHostCapabilities
 import io.reader.rebuild.features.reading.OnlineReadingCoordinator
 import io.reader.rebuild.features.source.SourceManagementCoordinator
 import io.reader.rebuild.host.network.HTTP_BYTES
@@ -78,7 +79,7 @@ class Wave3AHttpClientTest {
                     session = null,
                     redirects = emptyList(),
                     cookies = emptyList(),
-                ).toHttpResponse()
+                ).toBinaryHttpResponse()
                 check(emptyAsset.body == "" && emptyAsset.bodyBase64 == null)
 
                 val oversized503 = expectCoreFailure {
@@ -149,15 +150,38 @@ class Wave3AHttpClientTest {
         val home = m2Temp()
         M2Loopback().use { fixture ->
             val network = NetworkAndWebHost(File(home, "network"), FixtureWebEvaluator)
+            val oversizedPath = "/host/oversized-meta-trigger"
+            val hostRouter = HostCapabilityRouter(SystemSurfaceHost(), network)
+            val wrappedHost = object : StructuredHostCapabilities by hostRouter {
+                override suspend fun replyStructured(
+                    capability: ReaderHostCapability,
+                    request: String,
+                    replyId: Long,
+                ): CoreHostReply {
+                    val reply = hostRouter.replyStructured(capability, request, replyId)
+                    if (capability == ReaderHostCapability.HTTP_EXECUTE &&
+                        reply is CoreHostReply.RawHttp &&
+                        request.contains(oversizedPath)
+                    ) {
+                        val hugeMetadata = buildJsonObject {
+                            put("status", JsonPrimitive(200))
+                            put("headers", JsonObject(emptyMap()))
+                            put("finalUrl", JsonPrimitive(fixture.origin + oversizedPath))
+                            put("extra", JsonPrimitive("x".repeat(16 * 1024 * 1024 + 128)))
+                        }.toString()
+                        return CoreHostReply.RawHttp(
+                            reply.completion.copy(metadataJson = hugeMetadata, bodyBytes = ByteArray(0)),
+                        )
+                    }
+                    return reply
+                }
+            }
             val captured = CopyOnWriteArrayList<RawHttpCompletion>()
             val dbDir = File(home, "library").apply { mkdirs() }
             val core = CoreRuntimeActor.open(
                 ReaderRuntimeConfig(dataDirectory = dbDir.canonicalPath, freshStorageFormat = ReaderFreshStorageFormat.LIBRARY50),
-                HostCapabilityRouter(SystemSurfaceHost(), network),
-                rawHttpAdapter = { binding, replyId, completion ->
-                    captured.add(completion)
-                    DefaultRawHttpCompletionAdapter.send(binding, replyId, completion)
-                },
+                wrappedHost,
+                onRawHttpCompletion = { captured.add(it) },
             ) { throw it }
             try {
                 val gbkBytes = byteArrayOf(0xD6.toByte(), 0xD0.toByte(), 0xCE.toByte(), 0xC4.toByte())
@@ -181,20 +205,79 @@ class Wave3AHttpClientTest {
                 check(meta["session"]?.jsonObject?.get("id")?.jsonPrimitive?.content == "session-gbk")
                 check("headers" in meta && "redirects" in meta && "cookies" in meta)
 
-                fixture.enqueue("/host/gbk-header", 200, gbkBytes, "text/html; charset=GBK")
-                val headerReply = core.http(M2HostHttpRequest(url = fixture.origin + "/host/gbk-header"))
+                fixture.enqueue("/host/gbk-header", 200, gbkBytes, "text/html; charset=\"GBK\"")
+                val headerReply = core.http(
+                    M2HostHttpRequest(url = fixture.origin + "/host/gbk-header", charset = "utf-8"),
+                )
                 check(headerReply.body == "中文" && headerReply.charsetHint.equals("GBK", ignoreCase = true))
-                check(captured.size == 2)
+
+                val gb18030Reply = core.http(M2HostHttpRequest(url = fixture.origin + "/host/gb18030-meta"))
+                check(gb18030Reply.body == "<meta charset='GB18030'>𠀀") { gb18030Reply.body.orEmpty() }
+                check(gb18030Reply.charsetHint.equals("gb18030", ignoreCase = true))
+
+                val big5Reply = core.http(M2HostHttpRequest(url = fixture.origin + "/host/big5-meta"))
+                check(big5Reply.body == "<meta charset=big5>中文") { big5Reply.body.orEmpty() }
+                check(big5Reply.charsetHint.equals("big5", ignoreCase = true))
+
+                val bomReply = core.http(M2HostHttpRequest(url = fixture.origin + "/host/bom-utf8"))
+                check(bomReply.body == "中文BOM") { bomReply.body.orEmpty() }
+                check(bomReply.charsetHint.equals("utf-8", ignoreCase = true))
+
+                val utf8Reply = core.http(M2HostHttpRequest(url = fixture.origin + "/host/small"))
+                check(utf8Reply.body == "ready" && utf8Reply.charsetHint.equals("utf-8", ignoreCase = true))
+
+                fixture.enqueue("/host/empty-text", 200, ByteArray(0), "text/plain; charset=utf-8")
+                val emptyTextReply = core.http(M2HostHttpRequest(url = fixture.origin + "/host/empty-text"))
+                check(emptyTextReply.body == "" && emptyTextReply.bodyBase64 == null)
+                val rawCountBeforeBypass = captured.size
+                check(rawCountBeforeBypass == 7)
+
+                val oversizedRejected = expectCoreFailure {
+                    core.http(M2HostHttpRequest(url = fixture.origin + oversizedPath))
+                }
+                val hostDiag = oversizedRejected.detail.details?.host?.diagnostics
+                check(hostDiag?.code == HostErrorCode.INVALID_RESPONSE) { oversizedRejected.detail.toString() }
+                check(hostDiag?.details?.get("category")?.jsonPrimitive?.content ==
+                    "HOST_HTTP_RESPONSE_INVALID") { oversizedRejected.detail.toString() }
+                check(core.http(M2HostHttpRequest(url = fixture.origin + "/host/small")).body == "ready")
+                val rawCountAfterRecovery = captured.size
+                check(rawCountAfterRecovery == rawCountBeforeBypass + 2)
+
+                val heldCancel = fixture.hold("/host/small")
+                try {
+                    val inFlight = core.submit(
+                        ReaderM2.runtimeHostSmokeHttpExecute,
+                        M2HttpExecuteSmokeParams(params = M2HostHttpRequest(url = fixture.origin + "/host/small")),
+                    )
+                    heldCancel.waitForRequest()
+                    core.cancelRead(inFlight.identity)
+                    val cancelled = expectCoreFailure { withTimeout(4_000) { inFlight.await() } }
+                    check(cancelled.detail.code == ReaderErrorCode.CANCELLED)
+                } finally {
+                    fixture.release("/host/small")
+                }
 
                 val pngReply = core.http(M2HostHttpRequest(url = fixture.origin + "/host/binary-png"))
                 check(pngReply.body == "" && pngReply.bodyBase64 != null)
                 val expectedPng = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4)
                 check(Base64.getDecoder().decode(pngReply.bodyBase64).contentEquals(expectedPng))
-                check(captured.size == 2)
+                check(captured.size == rawCountAfterRecovery)
 
                 val assetReply = core.http(M2HostHttpRequest(url = fixture.origin + "/host/small", responseAsset = true))
                 check(assetReply.body == "" && Base64.getDecoder().decode(assetReply.bodyBase64).decodeToString() == "ready")
-                check(captured.size == 2)
+                check(captured.size == rawCountAfterRecovery)
+
+                val empty200Asset = core.http(
+                    M2HostHttpRequest(url = fixture.origin + "/host/binary-empty-200", responseAsset = true),
+                )
+                check(empty200Asset.status == 200L && empty200Asset.body == "" && empty200Asset.bodyBase64 == null)
+                check(captured.size == rawCountAfterRecovery)
+
+                val empty204Asset = core.http(
+                    M2HostHttpRequest(url = fixture.origin + "/host/binary-empty-204", responseAsset = true),
+                )
+                check(empty204Asset.status == 204L && empty204Asset.body == "" && empty204Asset.bodyBase64 == null)
+                check(captured.size == rawCountAfterRecovery)
             } finally {
                 try { core.close() } finally { network.close(); home.deleteRecursively() }
             }
@@ -363,6 +446,28 @@ class Wave3AHttpClientTest {
                         .toByteArray(Charsets.UTF_8).size.toLong()
                 checkInvalidBody(tightMultipart, limit = multipartFieldHeaderBytes)
                 checkInvalidBody(tightMultipart, limit = multipartFieldHeaderBytes + 2L)
+
+                val multiFileBody = buildJsonObject {
+                    put("files", buildJsonArray {
+                        add(buildJsonObject {
+                            put("fieldName", JsonPrimitive("f1"))
+                            put("filename", JsonPrimitive("a.bin"))
+                            put("contentType", JsonPrimitive("application/octet-stream"))
+                            put("data", JsonArray(List(500) { zeroByte }))
+                        })
+                        add(buildJsonObject {
+                            put("fieldName", JsonPrimitive("f2"))
+                            put("filename", JsonPrimitive("b.bin"))
+                            put("contentType", JsonPrimitive("application/octet-stream"))
+                            put("data", JsonArray(List(500) { zeroByte }))
+                        })
+                    })
+                }
+                checkInvalidBody(multiFileBody, limit = 1000L)
+                val multiExact = requireNotNull(HttpRequestBody.encode(multiFileBody, "UTF-8", limit = 2000L))
+                val exactSize = multiExact.bytes.size.toLong()
+                check(HttpRequestBody.encode(multiFileBody, "UTF-8", limit = exactSize)?.bytes?.size?.toLong() == exactSize)
+                checkInvalidBody(multiFileBody, limit = exactSize - 1L)
             } finally {
                 closeM2(library, network)
                 home.deleteRecursively()

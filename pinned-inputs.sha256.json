@@ -177,7 +177,7 @@
       "source": "ui:reader_ebook_runtime/shell.html"
     },
     "app/src/main/java/com/reader/core/NativeCoreBridge.java": {
-      "sha256": "61cb9b3a17220248bc93c163a8a95c1a202ad3147eb3ebe132a71c888f0ec9ef",
+      "sha256": "3291edaa80fab8dbaf520e29d0d05cfe838b4651281822dab1cee356a9d7954a",
       "source": "core:bindings/android/src/main/java/com/reader/core/NativeCoreBridge.java"
     },
     "app/src/main/java/com/reader/core/ReaderCoreAssetException.java": {
@@ -193,7 +193,7 @@
       "source": "core:bindings/android/src/main/java/com/reader/core/ReaderCoreLastError.java"
     },
     "app/src/main/java/com/reader/core/ReaderCoreRuntime.java": {
-      "sha256": "d104b3c662104668fd95bb21f57cd11de98abdd233965c6ea81d1eb71e071197",
+      "sha256": "8579dde0aeee8d050e3e4805ea64b24a6d327ae9dbbbc85023833caacb843d2d",
       "source": "core:bindings/android/src/main/java/com/reader/core/ReaderCoreRuntime.java"
     },
     "app/src/main/kotlin/com/reader/core/ReaderStorageProbe.kt": {
@@ -262,7 +262,7 @@
     }
   },
   "pins": {
-    "core": "84a47a688c0725dec84fd42c8a97948aa4a7861d",
+    "core": "05b6e216f93abfccfd045f35f265f330253e3e0d",
     "harmony": "756a705881bb05725ff157491c3741c5d00417ec",
     "ui": "b26b4357112ec9707966dd562ce142e9ecaa2f75"
   },

@@ -53,8 +53,8 @@ internal object HttpRequestBody {
             return encodeForm(fields, charset, limit)
         }
         val fields = if (fieldsElement == null || fieldsElement is JsonNull) emptyList() else parseFields(fieldsElement)
-        val files = parseFiles(filesElement, limit)
-        return encodeMultipart(fields, files, charset, limit)
+        val filesArray = filesElement as? JsonArray ?: throw invalidRequest("HTTP multipart files must be an array")
+        return encodeMultipart(fields, filesArray, charset, limit)
     }
 
     private fun parseFields(element: JsonElement?): List<Pair<String, String>> {
@@ -103,16 +103,21 @@ internal object HttpRequestBody {
         }
     }
 
-    private data class MultipartFile(
-        val fieldName: String,
-        val filename: String,
-        val contentType: String,
-        val data: ByteArray,
+    private data class PendingMultipartFile(
+        val headerBytes: ByteArray,
+        val dataArray: JsonArray,
     )
 
-    private fun parseFiles(element: JsonElement, limit: Long): List<MultipartFile> {
-        val array = element as? JsonArray ?: throw invalidRequest("HTTP multipart files must be an array")
-        return array.map { entry ->
+    private fun prepareMultipartFiles(
+        filesArray: JsonArray,
+        boundary: String,
+        availableFileBudget: Long,
+        overflowMessage: String,
+    ): List<PendingMultipartFile> {
+        if (availableFileBudget < 0L) throw invalidRequest(overflowMessage)
+        var totalFilesBytes = 0L
+        val pending = ArrayList<PendingMultipartFile>(filesArray.size)
+        for (entry in filesArray) {
             val obj = entry as? JsonObject ?: throw invalidRequest("HTTP multipart file entry must be an object")
             if (!obj.keys.all { it in fileKeys }) {
                 throw invalidRequest("HTTP multipart file entry contains unsupported keys")
@@ -120,7 +125,9 @@ internal object HttpRequestBody {
             val filePath = obj["filePath"]
             if (filePath != null && filePath !is JsonNull) {
                 if (filePath is JsonPrimitive && filePath.isString) {
-                    throw NetworkHostFailure.denied("HTTP multipart file bytes must come from Core")
+                    throw NetworkHostFailure.denied(
+                        "HTTP multipart filePath is not supported; inline file bytes must come from Core",
+                    )
                 }
                 throw invalidRequest("HTTP multipart filePath must be a string")
             }
@@ -128,26 +135,37 @@ internal object HttpRequestBody {
             val filename = requireSafeHeaderToken(obj["filename"], "filename", rejectQuotes = true)
             val contentType = requireSafeHeaderToken(obj["contentType"], "contentType", rejectQuotes = false)
             val dataArray = obj["data"] as? JsonArray ?: throw invalidRequest("HTTP multipart file data must be an array")
-            if (dataArray.size.toLong() > limit) {
-                throw invalidRequest("HTTP multipart file data exceeds byte budget")
+            val headerBytes = (
+                "--$boundary\r\nContent-Disposition: form-data; name=\"$fieldName\"; " +
+                    "filename=\"$filename\"\r\nContent-Type: $contentType\r\n\r\n"
+                ).toByteArray(Charsets.UTF_8)
+            val partSize = headerBytes.size.toLong() + dataArray.size.toLong() + 2L
+            if (partSize > availableFileBudget - totalFilesBytes) {
+                throw invalidRequest(overflowMessage)
             }
-            val bytes = ByteArray(dataArray.size)
-            for (index in dataArray.indices) {
-                val primitive = dataArray[index] as? JsonPrimitive
-                    ?: throw invalidRequest("HTTP multipart file data must contain integers in 0..255")
-                val value = if (!primitive.isString) primitive.content.toLongOrNull() else null
-                if (value == null || value !in 0L..255L) {
-                    throw invalidRequest("HTTP multipart file data must contain integers in 0..255")
-                }
-                bytes[index] = value.toInt().toByte()
-            }
-            MultipartFile(fieldName, filename, contentType, bytes)
+            totalFilesBytes += partSize
+            pending += PendingMultipartFile(headerBytes, dataArray)
         }
+        return pending
+    }
+
+    private fun decodeMultipartBytes(dataArray: JsonArray): ByteArray {
+        val bytes = ByteArray(dataArray.size)
+        for (index in dataArray.indices) {
+            val primitive = dataArray[index] as? JsonPrimitive
+                ?: throw invalidRequest("HTTP multipart file data must contain integers in 0..255")
+            val value = if (!primitive.isString) primitive.content.toLongOrNull() else null
+            if (value == null || value !in 0L..255L) {
+                throw invalidRequest("HTTP multipart file data must contain integers in 0..255")
+            }
+            bytes[index] = value.toInt().toByte()
+        }
+        return bytes
     }
 
     private fun encodeMultipart(
         fields: List<Pair<String, String>>,
-        files: List<MultipartFile>,
+        filesArray: JsonArray,
         charset: String,
         limit: Long,
     ): EncodedHttpBody {
@@ -159,16 +177,19 @@ internal object HttpRequestBody {
             writer.writeBytes(encodeCoreTextWithinBudget(value, charset, writer))
             writer.writeBytes("\r\n".toByteArray(Charsets.UTF_8))
         }
-        for (file in files) {
-            writer.writeBytes(
-                ("--$boundary\r\nContent-Disposition: form-data; name=\"${file.fieldName}\"; " +
-                    "filename=\"${file.filename}\"\r\nContent-Type: ${file.contentType}\r\n\r\n")
-                    .toByteArray(Charsets.UTF_8),
-            )
-            writer.writeBytes(file.data)
+        val closingBoundary = "--$boundary--\r\n".toByteArray(Charsets.UTF_8)
+        val pendingFiles = prepareMultipartFiles(
+            filesArray = filesArray,
+            boundary = boundary,
+            availableFileBudget = writer.remaining() - closingBoundary.size.toLong(),
+            overflowMessage = writer.overflowMessage,
+        )
+        for (file in pendingFiles) {
+            writer.writeBytes(file.headerBytes)
+            writer.writeBytes(decodeMultipartBytes(file.dataArray))
             writer.writeBytes("\r\n".toByteArray(Charsets.UTF_8))
         }
-        writer.writeBytes("--$boundary--\r\n".toByteArray(Charsets.UTF_8))
+        writer.writeBytes(closingBoundary)
         return EncodedHttpBody(writer.toByteArray(), "multipart/form-data; boundary=$boundary")
     }
 

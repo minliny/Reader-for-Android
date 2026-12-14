@@ -46,7 +46,8 @@ else
   export ANDROID_ABIS=arm64-v8a ANDROID_API=26
   export ANDROID_JNI_BUILD_ROOT="$output/android-jni"
   export CMAKE="$ANDROID_HOME/cmake/3.22.1/bin/cmake" CMAKE_BUILD_PARALLEL_LEVEL=3
-  export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+  LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+  export LIBCLANG_PATH
   export CC_SHELL_ESCAPED_FLAGS=1
   bash build-android-jni.sh
   lib="$output/android-jni/libs/arm64-v8a/libreader_core_jni.so"
@@ -61,8 +62,38 @@ else
     | tee "$output/elf-flock.txt"
   "$readelf" --dyn-syms -W "$lib" \
     | awk '/Java_com_reader_core_NativeCoreBridge_/ {print $NF}' \
-    | sort -u > "$output/jni-exports.txt"
-  [[ $(wc -l < "$output/jni-exports.txt" | tr -d ' ') == 27 ]]
+    | LC_ALL=C sort -u > "$output/jni-exports.txt"
+  printf '%s\n' \
+    Java_com_reader_core_NativeCoreBridge_nativeAbiVersion \
+    Java_com_reader_core_NativeCoreBridge_nativeAckEvent \
+    Java_com_reader_core_NativeCoreBridge_nativeAssetBegin \
+    Java_com_reader_core_NativeCoreBridge_nativeAssetCommit \
+    Java_com_reader_core_NativeCoreBridge_nativeAssetReadChunk \
+    Java_com_reader_core_NativeCoreBridge_nativeAssetRelease \
+    Java_com_reader_core_NativeCoreBridge_nativeAssetWrite \
+    Java_com_reader_core_NativeCoreBridge_nativeCancel \
+    Java_com_reader_core_NativeCoreBridge_nativeCompleteHostRequestBytes \
+    Java_com_reader_core_NativeCoreBridge_nativeCreate \
+    Java_com_reader_core_NativeCoreBridge_nativeDeliveryCapabilities \
+    Java_com_reader_core_NativeCoreBridge_nativeDestroy \
+    Java_com_reader_core_NativeCoreBridge_nativeEnableEventAck \
+    Java_com_reader_core_NativeCoreBridge_nativeLastError \
+    Java_com_reader_core_NativeCoreBridge_nativeLibraryBackupIdentity \
+    Java_com_reader_core_NativeCoreBridge_nativeLibraryExportReadOnly \
+    Java_com_reader_core_NativeCoreBridge_nativeLibraryLiveDatabaseProof \
+    Java_com_reader_core_NativeCoreBridge_nativePollEvent \
+    Java_com_reader_core_NativeCoreBridge_nativeReadEpubEntry \
+    Java_com_reader_core_NativeCoreBridge_nativeReadPreparedEntry \
+    Java_com_reader_core_NativeCoreBridge_nativeSend \
+    Java_com_reader_core_NativeCoreBridge_nativeStorageProbe \
+    Java_com_reader_core_NativeCoreBridge_nativeTextEncode \
+    Java_com_reader_core_NativeCoreBridge_pingSmoke \
+    Java_com_reader_core_NativeCoreBridge_runtimeCancel \
+    Java_com_reader_core_NativeCoreBridge_runtimeCreate \
+    Java_com_reader_core_NativeCoreBridge_runtimeDestroy \
+    Java_com_reader_core_NativeCoreBridge_runtimeSend \
+    | LC_ALL=C sort -u > "$output/jni-exports.expected.txt"
+  diff -u "$output/jni-exports.expected.txt" "$output/jni-exports.txt"
   shasum -a 256 "$lib"
 fi
 node scripts/build-input-snapshot.mjs verify "$READER_CORE_BUILD_INPUT_SNAPSHOT"

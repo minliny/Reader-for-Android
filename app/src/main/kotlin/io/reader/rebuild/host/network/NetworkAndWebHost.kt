@@ -19,7 +19,6 @@ import com.reader.core.protocol.ReaderProtocolJson
 import com.reader.core.protocol.ReaderTypedHostRequest
 import io.reader.rebuild.core.CoreHostReply
 import io.reader.rebuild.core.CoreMangaAssets
-import io.reader.rebuild.core.DefaultRawHttpCompletionAdapter
 import io.reader.rebuild.core.StructuredHostCapabilities
 import java.io.File
 import java.io.RandomAccessFile
@@ -53,7 +52,7 @@ internal class NetworkAndWebHost(
     override suspend fun reply(capability: ReaderHostCapability, request: String, replyId: Long): String =
         when (val structured = replyStructured(capability, request, replyId)) {
             is CoreHostReply.Json -> structured.command
-            is CoreHostReply.RawHttp -> DefaultRawHttpCompletionAdapter.encodeCommand(replyId, structured.completion)
+            is CoreHostReply.RawHttp -> error("Raw HTTP completions require StructuredHostCapabilities")
         }
 
     override suspend fun replyStructured(capability: ReaderHostCapability, request: String, replyId: Long): CoreHostReply {
@@ -67,7 +66,7 @@ internal class NetworkAndWebHost(
                         CoreHostReply.Json(
                             ReaderM2.hostCompleteHttpExecute.encode(
                                 replyId,
-                                M2HttpExecuteCompleteParams(operationId, raw.toHttpResponse()),
+                                M2HttpExecuteCompleteParams(operationId, raw.toBinaryHttpResponse()),
                             ),
                         )
                     } else {
@@ -155,9 +154,19 @@ internal class NetworkAndWebHost(
     }
 
     suspend fun fetch(params: M2HostHttpRequest): M2HostHttpResponse {
+        val raw = fetchSuccessfulRaw(params)
+        return if (raw.isBinaryOrAsset()) raw.toBinaryHttpResponse() else raw.toDocumentHttpResponse()
+    }
+
+    suspend fun fetchDocumentText(url: String, timeoutMs: Long = 15_000): String {
+        val raw = fetchSuccessfulRaw(M2HostHttpRequest(url = url, timeoutMs = timeoutMs))
+        return decodeDocumentText(raw.bodyBytes, raw.contentType)
+    }
+
+    private suspend fun fetchSuccessfulRaw(params: M2HostHttpRequest): HttpRawResponse {
         val raw = fetchRaw(params)
         if (raw.status !in 200L..299L) throw NetworkHostFailure.http(raw.status.toInt())
-        return raw.toHttpResponse()
+        return raw
     }
 
     suspend fun fetchRaw(params: M2HostHttpRequest): HttpRawResponse {

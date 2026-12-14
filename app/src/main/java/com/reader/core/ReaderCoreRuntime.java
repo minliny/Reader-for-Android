@@ -226,6 +226,24 @@ public final class ReaderCoreRuntime implements Closeable {
         sendCommand("host.complete", requestId, paramsJson);
     }
 
+    /** Complete a pending `http.execute` operation with raw response bytes without JSON body round-trip. */
+    public synchronized long completeHostRequestBytes(
+            long operationId, String metadataJson, byte[] body) {
+        long requestId = nextRequestId++;
+        completeHostRequestBytes(operationId, metadataJson, body, requestId);
+        return requestId;
+    }
+
+    /** Complete a pending `http.execute` operation with raw response bytes using an explicit request ID. */
+    public synchronized void completeHostRequestBytes(
+            long operationId, String metadataJson, byte[] body, long requestId) {
+        int status = NativeCoreBridge.completeHostRequestBytes(
+                requireHandle(), requestId, operationId, utf8(metadataJson), body);
+        if (status != 0) {
+            throw synchronousFailure("rc_runtime_complete_host_request_bytes", status);
+        }
+    }
+
     public synchronized long sendHostError(
             long operationId,
             String code,
