@@ -33,7 +33,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.reader.core.protocol.M2HostErrorCode
 import com.reader.core.theme.ReaderDesignMetrics as Metrics
 import com.reader.core.theme.ReaderIconRegistry as Icons
 import io.reader.rebuild.design.LocalReaderColors
@@ -43,15 +42,11 @@ import io.reader.rebuild.design.ReaderIcon
 import io.reader.rebuild.design.ReaderTaskProgress
 import io.reader.rebuild.design.ReaderTaskProgressState
 import io.reader.rebuild.design.readerTextStyle
-import io.reader.rebuild.host.network.NetworkHostFailure
 import io.reader.rebuild.host.storage.AuthorizedDocument
 import java.io.ByteArrayOutputStream
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -91,21 +86,16 @@ internal fun SourceImportScreen(
         error = null
         scope.launch {
             try {
-                val candidates = when (mode) {
-                    SourceInput.TEXT -> coordinator.preflightImport(document)
-                    SourceInput.FILE -> coordinator.preflightImport(requireNotNull(file).readRuleDocument())
-                    SourceInput.URL -> coordinator.preflightImportUrl(url.trim())
+                runSourceHostAction(onFailure = { error = mapSourceImportPreviewError(it) }) {
+                    val candidates = when (mode) {
+                        SourceInput.TEXT -> coordinator.preflightImport(document)
+                        SourceInput.FILE -> coordinator.preflightImport(requireNotNull(file).readRuleDocument())
+                        SourceInput.URL -> coordinator.preflightImportUrl(url.trim())
+                    }
+                    selection = candidates.accepted.filter { it.existing == null }
+                        .map { requireNotNull(it.input.sourceId) }.toSet()
+                    preflight = candidates
                 }
-                selection = candidates.accepted.filter { it.existing == null }
-                    .map { requireNotNull(it.input.sourceId) }.toSet()
-                preflight = candidates
-            } catch (failure: TimeoutCancellationException) {
-                currentCoroutineContext().ensureActive()
-                error = mapSourceImportPreviewError(failure)
-            } catch (failure: CancellationException) {
-                throw failure
-            } catch (failure: Exception) {
-                error = mapSourceImportPreviewError(failure)
             } finally {
                 submitting = false
             }
@@ -270,10 +260,6 @@ private fun SourceImportSteps(step: Int) {
         }
     }
 }
-
-internal fun Throwable.isHostTimeout(): Boolean =
-    this is TimeoutCancellationException ||
-        (this is NetworkHostFailure && code == M2HostErrorCode.TIMEOUT)
 
 internal fun mapSourceImportPreviewError(failure: Throwable): String? = when {
     failure.isHostTimeout() -> "读取书源超时，请检查网络或来源地址后重试。"

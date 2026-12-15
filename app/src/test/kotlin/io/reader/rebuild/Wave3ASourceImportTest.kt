@@ -156,44 +156,42 @@ class Wave3ASourceImportTest {
                 online.detail(alpha.detail())
                 val toc = online.refreshDirectory(alpha.directory())
 
-                for (code in listOf(401, 403, 503)) {
-                    for (kind in listOf("binary", "nonutf8")) {
-                        val detailRule = alpha.rule.toMutableMap().apply {
-                            put("bookSourceUrl", JsonPrimitive("${fixture.origin}/book/probe-$code-$kind"))
-                        }
-                        val probeId = "${fixture.origin}/book/probe-$code-$kind"
-                        val probeSource = ReaderProtocolJson.encodeToString(JsonObject(detailRule))
-                        sources.importSource(sources.previewImport(probeSource).single())
-                        val detailRejection = expectCoreFailure {
-                            online.detail(
-                                M2BookDetailParams(
-                                    sourceId = probeId,
-                                    book = M2BookDetailBookInput(
-                                        bookId = "${fixture.origin}/host/status-error/$code/$kind",
-                                        title = M2_BOOK,
-                                        author = "测试作者",
-                                    ),
-                                    bookUrl = "${fixture.origin}/host/status-error/$code/$kind",
-                                ),
-                            )
-                        }
-                        assertSourceFetchError("DETAIL", code, kind, detailRejection)
+                val statusCases = listOf(401, 403, 503).flatMap { code -> listOf(code to "binary", code to "nonutf8") } +
+                    listOf(200 to "binary", 302 to "binary")
+                for ((code, kind) in statusCases) {
+                    val probeId = "${fixture.origin}/book/probe-$code-$kind"
+                    val detailRule = alpha.rule.toMutableMap().apply {
+                        put("bookSourceUrl", JsonPrimitive(probeId))
                     }
+                    val probeSource = ReaderProtocolJson.encodeToString(JsonObject(detailRule))
+                    sources.importSource(sources.previewImport(probeSource).single())
+                    val detailRejection = expectCoreFailure {
+                        online.detail(
+                            M2BookDetailParams(
+                                sourceId = probeId,
+                                book = M2BookDetailBookInput(
+                                    bookId = "${fixture.origin}/host/status-error/$code/$kind",
+                                    title = M2_BOOK,
+                                    author = "测试作者",
+                                ),
+                                bookUrl = "${fixture.origin}/host/status-error/$code/$kind",
+                            ),
+                        )
+                    }
+                    assertSourceFetchError("DETAIL", code, kind, detailRejection)
                 }
 
                 try {
-                    for (code in listOf(401, 403, 503)) {
-                        for (kind in listOf("binary", "nonutf8")) {
-                            val payload = if (kind == "binary") {
-                                byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0xFF.toByte(), 0xFE.toByte())
-                            } else {
-                                byteArrayOf(0x80.toByte(), 0xFF.toByte(), 0xFE.toByte(), 0xC3.toByte(), 0x28)
-                            }
-                            val contentType = if (kind == "binary") "image/png" else "text/plain"
-                            fixture.override("${alpha.path}/chapter/1", code, payload, contentType)
-                            val chapterRejection = expectCoreFailure { online.open(toc, 0) }
-                            assertSourceFetchError("CHAPTER", code, kind, chapterRejection)
+                    for ((code, kind) in statusCases) {
+                        val payload = if (kind == "binary") {
+                            byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0xFF.toByte(), 0xFE.toByte())
+                        } else {
+                            byteArrayOf(0x80.toByte(), 0xFF.toByte(), 0xFE.toByte(), 0xC3.toByte(), 0x28)
                         }
+                        val contentType = if (kind == "binary") "image/png" else "text/plain"
+                        fixture.override("${alpha.path}/chapter/1", code, payload, contentType)
+                        val chapterRejection = expectCoreFailure { online.open(toc, 0) }
+                        assertSourceFetchError("CHAPTER", code, kind, chapterRejection)
                     }
                 } finally {
                     fixture.clearOverride("${alpha.path}/chapter/1")
@@ -210,15 +208,19 @@ class Wave3ASourceImportTest {
         val details = parseDetails(rejection)
         println(
             "SOURCE_FETCH_$stage status=$code kind=$kind code=${rejection.detail.code.wireValue} " +
-                "reason=${details.reason} category=${details.category} httpStatus=${details.httpStatus}",
+                "retryable=${rejection.detail.retryable} reason=${details.reason} " +
+                "category=${details.category} httpStatus=${details.httpStatus}",
         )
-        if (kind == "binary") {
+        if (code < 400 && kind == "binary") {
             check(rejection.detail.code == ReaderErrorCode.INVALID_PARAMS &&
                 details.reason == "SOURCE_HTTP_BINARY_REQUIRED") { details.toString() }
         } else {
+            val expectedRetryable = code == 503
             check(rejection.detail.code == ReaderErrorCode.INTERNAL &&
-                details.category == "SOURCE_HTTP_FAILED" && details.httpStatus == code.toLong()) {
-                details.toString()
+                rejection.detail.retryable == expectedRetryable &&
+                details.category == "SOURCE_HTTP_FAILED" &&
+                details.httpStatus == code.toLong()) {
+                "retryable=${rejection.detail.retryable} details=$details"
             }
         }
     }

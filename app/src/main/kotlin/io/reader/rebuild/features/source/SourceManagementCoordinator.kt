@@ -2,6 +2,7 @@ package io.reader.rebuild.features.source
 
 import com.reader.core.protocol.EmptyParams
 import com.reader.core.protocol.M2EmptyParams
+import com.reader.core.protocol.M2HostErrorCode
 import com.reader.core.protocol.M2ReadingOperationBinding
 import com.reader.core.protocol.M2RuleSubData
 import com.reader.core.protocol.M2RuleSubKeyParams
@@ -42,6 +43,7 @@ import com.reader.core.protocol.ReaderM2
 import com.reader.core.protocol.ReaderProtocolJson
 import io.reader.rebuild.core.CoreRuntimeActor
 import io.reader.rebuild.host.network.NetworkAndWebHost
+import io.reader.rebuild.host.network.NetworkHostFailure
 import io.reader.rebuild.host.network.SourceLoginSession
 import java.net.URI
 import java.util.UUID
@@ -51,7 +53,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -530,3 +535,26 @@ internal const val LEGACY_BOOK_SOURCE_SUBSCRIPTION_TYPE = 3L
 
 internal fun M2RuleSubData.isBookSourceSubscription(): Boolean =
     type == BOOK_SOURCE_SUBSCRIPTION_TYPE || type == LEGACY_BOOK_SOURCE_SUBSCRIPTION_TYPE
+
+internal fun Throwable.isHostTimeout(): Boolean =
+    this is TimeoutCancellationException ||
+        (this is NetworkHostFailure && code == M2HostErrorCode.TIMEOUT)
+
+internal suspend inline fun runSourceHostAction(
+    ignoreUnresolved: Boolean = false,
+    onFailure: (Throwable) -> Unit,
+    block: () -> Unit,
+) {
+    try {
+        block()
+    } catch (failure: TimeoutCancellationException) {
+        currentCoroutineContext().ensureActive()
+        onFailure(failure)
+    } catch (failure: CancellationException) {
+        throw failure
+    } catch (failure: SourceOperationUnresolved) {
+        if (!ignoreUnresolved) onFailure(failure)
+    } catch (failure: Exception) {
+        onFailure(failure)
+    }
+}

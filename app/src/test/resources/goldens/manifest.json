@@ -1,8 +1,8 @@
 {
     "pins": {
-        "core": "05b6e216f93abfccfd045f35f265f330253e3e0d",
-        "ui": "b26b4357112ec9707966dd562ce142e9ecaa2f75",
-        "harmony": "756a705881bb05725ff157491c3741c5d00417ec"
+        "core": "50d684de1bf90221a2d2175871a898020222bedb",
+        "ui": "c5f04552fd0c506d631b0a2adb8e217d11e20b57",
+        "harmony": "93b9d6f985adca52900a44cb1914233c3823a2e6"
     },
     "runtime": "Android API 35 / Robolectric 4.16.1 (MIT) / native Skia / zh-CN / mdpi",
     "rendering": "Production Compose/View content, Android Canvas to 1x ARGB_8888, exact pixels and SHA-256. Approved Android capture differs from iOS by system chrome, layout engines and symbols.",

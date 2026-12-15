@@ -2,6 +2,7 @@ package io.reader.rebuild.core
 
 import com.reader.core.ReaderCoreException
 import com.reader.core.ReaderCoreRuntime
+import java.io.Closeable
 import com.reader.core.protocol.HostErrorParams
 import com.reader.core.protocol.M2HostErrorCode
 import com.reader.core.protocol.M2HostErrorDiagnostics
@@ -42,19 +43,51 @@ import kotlinx.serialization.json.buildJsonObject
 
 internal data class RequestIdentity(val runtimeId: UUID, val requestId: Long)
 
-internal data class InFlightCounts(
-    val pendingCount: Int,
-    val hostWorkCount: Int,
-    val hostRepliesCount: Int,
-    val cancelledCount: Int,
-)
+internal interface CoreRuntimeBinding : Closeable {
+    fun enableEventAcknowledgements()
+    fun send(command: String)
+    fun cancel(requestId: Long): Int
+    fun pollEventBytes(timeout: Long, unit: TimeUnit): ByteArray?
+    fun ackEvent(deliveryId: Long)
+    fun completeHostRequestBytes(operationId: Long, metadataJson: String, bodyBytes: ByteArray, replyRequestId: Long)
+    fun assetBegin(requestId: Long, operationId: Long, bytes: Long): Long
+    fun assetWrite(requestId: Long, operationId: Long, assetId: Long, bytes: ByteArray): Long
+    fun assetCommit(requestId: Long, operationId: Long, assetId: Long): Long
+    fun assetReadChunk(requestId: Long, assetOperationId: Long, assetId: Long, offset: Long, limit: Int): ByteArray
+    fun assetRelease(requestId: Long, assetOperationId: Long, assetId: Long)
+}
 
-internal class CoreRuntimeHooks(
-    val onBeforeAccept: ((String) -> Unit)? = null,
-    val rawHttpDispatcher: ((operationId: Long, metadataJson: String, bodyBytes: ByteArray, requestId: Long, send: () -> Unit) -> Unit)? = null,
-    val hostCommandSender: ((command: String, send: () -> Unit) -> Unit)? = null,
-    val shouldDeferEvent: ((String) -> Boolean)? = null,
-)
+internal class JniCoreRuntimeBinding(
+    private val runtime: ReaderCoreRuntime,
+) : CoreRuntimeBinding {
+    override fun enableEventAcknowledgements() = runtime.enableEventAcknowledgements()
+    override fun send(command: String) = runtime.send(command)
+    override fun cancel(requestId: Long): Int = runtime.cancel(requestId)
+    override fun pollEventBytes(timeout: Long, unit: TimeUnit): ByteArray? = runtime.pollEventBytes(timeout, unit)
+    override fun ackEvent(deliveryId: Long) = runtime.ackEvent(deliveryId)
+    override fun completeHostRequestBytes(
+        operationId: Long,
+        metadataJson: String,
+        bodyBytes: ByteArray,
+        replyRequestId: Long,
+    ) = runtime.completeHostRequestBytes(operationId, metadataJson, bodyBytes, replyRequestId)
+    override fun assetBegin(requestId: Long, operationId: Long, bytes: Long): Long =
+        runtime.assetBegin(requestId, operationId, bytes)
+    override fun assetWrite(requestId: Long, operationId: Long, assetId: Long, bytes: ByteArray): Long =
+        runtime.assetWrite(requestId, operationId, assetId, bytes)
+    override fun assetCommit(requestId: Long, operationId: Long, assetId: Long): Long =
+        runtime.assetCommit(requestId, operationId, assetId)
+    override fun assetReadChunk(
+        requestId: Long,
+        assetOperationId: Long,
+        assetId: Long,
+        offset: Long,
+        limit: Int,
+    ): ByteArray = runtime.assetReadChunk(requestId, assetOperationId, assetId, offset, limit)
+    override fun assetRelease(requestId: Long, assetOperationId: Long, assetId: Long) =
+        runtime.assetRelease(requestId, assetOperationId, assetId)
+    override fun close() = runtime.close()
+}
 
 internal class RetiredControlTrackingOverflowException(
     val controlRequestId: Long,
@@ -138,11 +171,8 @@ private data class EventHeader(
 private data class CommandMethodHeader(val method: String)
 
 internal class CoreRuntimeActor private constructor(
-    private val binding: ReaderCoreRuntime,
+    private val binding: CoreRuntimeBinding,
     private val host: HostCapabilities,
-    private val onRawHttpCompletion: ((RawHttpCompletion) -> Unit)?,
-    private val hooks: CoreRuntimeHooks?,
-    private val maxRetiredCancelledControls: Int,
     private val report: (Throwable) -> Unit,
 ) {
     val runtimeId: UUID = UUID.randomUUID()
@@ -162,15 +192,6 @@ internal class CoreRuntimeActor private constructor(
     @Volatile private var closing = false
     @Volatile private var stopping = false
     private val consumer = scope.launch { consume() }
-
-    internal fun debugInFlightCounts(): InFlightCounts = synchronized(state) {
-        InFlightCounts(
-            pendingCount = pending.size,
-            hostWorkCount = hostWork.values.sumOf { it.size },
-            hostRepliesCount = hostReplies.size,
-            cancelledCount = cancelled.size,
-        )
-    }
 
     fun <P, R> submit(rpc: ReaderRPC<P, R>, params: P, page: PageObservation<R>? = null): CoreOperation<R> =
         synchronized(state) {
@@ -199,39 +220,11 @@ internal class CoreRuntimeActor private constructor(
         }
     }
 
-    private fun acceptWithHook(wire: String) {
-        hooks?.onBeforeAccept?.invoke(wire)
-        accept(wire)
-    }
-
-    private fun drainReadyDeferredEvents(deferredEvents: ArrayDeque<String>) {
-        if (deferredEvents.isEmpty()) return
-        val pendingDeferred = deferredEvents.size
-        repeat(pendingDeferred) {
-            if (stopping) return
-            val wire = deferredEvents.removeFirst()
-            if (hooks?.shouldDeferEvent?.invoke(wire) == true) {
-                deferredEvents.addLast(wire)
-            } else {
-                acceptWithHook(wire)
-            }
-        }
-    }
-
     private fun consume() {
-        val deferredEvents = ArrayDeque<String>()
         try {
             while (!stopping) {
-                drainReadyDeferredEvents(deferredEvents)
-                if (stopping) break
-                val timeoutMs = if (deferredEvents.isEmpty()) 2_000L else 20L
-                val event = binding.pollEventBytes(timeoutMs, TimeUnit.MILLISECONDS) ?: continue
-                val wire = event.decodeToString()
-                if (hooks?.shouldDeferEvent?.invoke(wire) == true) {
-                    deferredEvents.addLast(wire)
-                } else {
-                    acceptWithHook(wire)
-                }
+                val event = binding.pollEventBytes(2_000L, TimeUnit.MILLISECONDS) ?: continue
+                accept(event.decodeToString())
             }
         } catch (failure: Exception) {
             if (!stopping) {
@@ -347,7 +340,7 @@ internal class CoreRuntimeActor private constructor(
     /** Caller must hold [state]. */
     private fun recordRetiredCancelledControlLocked(controlKey: RequestIdentity) {
         if (controlKey in retiredCancelledControls) return
-        if (retiredCancelledControls.size >= maxRetiredCancelledControls) {
+        if (retiredCancelledControls.size >= MAX_RETIRED_CANCELLED_CONTROLS) {
             val evicted = retiredCancelledControls.removeFirst()
             evictedRetiredControlCount++
             evictedRetiredControlWatermark = maxOf(evictedRetiredControlWatermark, evicted.requestId)
@@ -395,26 +388,12 @@ internal class CoreRuntimeActor private constructor(
         if (shouldReport) report(failure)
     }
 
-    private fun sendHostCommand(command: String) {
-        hooks?.hostCommandSender?.invoke(command) { binding.send(command) } ?: binding.send(command)
-    }
-
-    private fun dispatchRawHttp(completion: RawHttpCompletion, requestId: Long) {
-        val send: () -> Unit = {
-            binding.completeHostRequestBytes(
-                completion.operationId,
-                completion.metadataJson,
-                completion.bodyBytes,
-                requestId,
-            )
+    private fun sendHostErrorCommand(errorKey: RequestIdentity, original: RequestIdentity, hostError: String) {
+        try {
+            binding.send(hostError)
+        } catch (sendFailure: Exception) {
+            handleSendRejection(errorKey, original, sendFailure, alwaysReport = false)
         }
-        hooks?.rawHttpDispatcher?.invoke(
-            completion.operationId,
-            completion.metadataJson,
-            completion.bodyBytes,
-            requestId,
-            send,
-        ) ?: send()
     }
 
     private sealed interface HttpFailureAction {
@@ -458,11 +437,11 @@ internal class CoreRuntimeActor private constructor(
                             !isHostErrorCommand(completion.command)
                         if (isHttpComplete) {
                             delivered = deliverHttpReply(original, key, operationId) {
-                                sendHostCommand(completion.command)
+                                binding.send(completion.command)
                             }
                         } else {
                             try {
-                                sendHostCommand(completion.command)
+                                binding.send(completion.command)
                                 delivered = true
                             } catch (failure: Exception) {
                                 handleSendRejection(
@@ -475,9 +454,13 @@ internal class CoreRuntimeActor private constructor(
                         }
                     }
                     is CoreHostReply.RawHttp -> {
-                        onRawHttpCompletion?.invoke(completion.completion)
                         delivered = deliverHttpReply(original, key, completion.completion.operationId) {
-                            dispatchRawHttp(completion.completion, id)
+                            binding.completeHostRequestBytes(
+                                completion.completion.operationId,
+                                completion.completion.metadataJson,
+                                completion.completion.bodyBytes,
+                                id,
+                            )
                         }
                     }
                 }
@@ -530,11 +513,7 @@ internal class CoreRuntimeActor private constructor(
                         status = action.status,
                         failure = failure,
                     )
-                    try {
-                        sendHostCommand(hostError)
-                    } catch (sendFailure: Exception) {
-                        handleSendRejection(action.errorKey, original, sendFailure, alwaysReport = false)
-                    }
+                    sendHostErrorCommand(action.errorKey, original, hostError)
                 }
             }
             return false
@@ -648,30 +627,23 @@ internal class CoreRuntimeActor private constructor(
         )
 
         suspend fun open(config: ReaderRuntimeConfig, host: HostCapabilities, report: (Throwable) -> Unit): CoreRuntimeActor =
-            open(config, host, null, report)
+            openWithBinding(
+                bindingFactory = { JniCoreRuntimeBinding(ReaderCoreRuntime(ReaderProtocolJson.encodeToString(config))) },
+                host = host,
+                report = report,
+            )
 
-        suspend fun open(
-            config: ReaderRuntimeConfig,
+        internal suspend fun openWithBinding(
+            bindingFactory: () -> CoreRuntimeBinding,
             host: HostCapabilities,
-            onRawHttpCompletion: ((RawHttpCompletion) -> Unit)?,
-            report: (Throwable) -> Unit,
-        ): CoreRuntimeActor = openWithHooks(config, host, onRawHttpCompletion, null, report = report)
-
-        internal suspend fun openWithHooks(
-            config: ReaderRuntimeConfig,
-            host: HostCapabilities,
-            onRawHttpCompletion: ((RawHttpCompletion) -> Unit)? = null,
-            hooks: CoreRuntimeHooks? = null,
-            maxRetiredCancelledControls: Int = MAX_RETIRED_CANCELLED_CONTROLS,
             report: (Throwable) -> Unit,
         ): CoreRuntimeActor {
-            require(maxRetiredCancelledControls > 0) { "maxRetiredCancelledControls must be positive" }
             var opened: CoreRuntimeActor? = null
             try {
                 return withContext(Dispatchers.IO) {
                     check(ReaderCoreRuntime.abiVersion() == 1)
                     check(ReaderCoreRuntime.deliveryCapabilities() and ReaderCoreRuntime.DELIVERY_JSON_ACK != 0)
-                    val binding = ReaderCoreRuntime(ReaderProtocolJson.encodeToString(config))
+                    val binding = bindingFactory()
                     try { binding.enableEventAcknowledgements() } catch (failure: Throwable) {
                         binding.close()
                         throw failure
@@ -679,9 +651,6 @@ internal class CoreRuntimeActor private constructor(
                     val runtime = CoreRuntimeActor(
                         binding = binding,
                         host = host,
-                        onRawHttpCompletion = onRawHttpCompletion,
-                        hooks = hooks,
-                        maxRetiredCancelledControls = maxRetiredCancelledControls,
                         report = report,
                     )
                     opened = runtime

@@ -39,9 +39,6 @@ import io.reader.rebuild.design.ReaderIcon
 import io.reader.rebuild.design.ReaderPageState
 import io.reader.rebuild.design.readerTextStyle
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 private sealed interface SubscriptionRoute {
@@ -72,16 +69,9 @@ internal fun SourceSubscriptionsScreen(
 
     LaunchedEffect(route, revision, unresolved) {
         if (route != SubscriptionRoute.List) return@LaunchedEffect
-        try {
+        runSourceHostAction(onFailure = { issue = mapSubscriptionListError(it, records != null) }) {
             records = coordinator.subscriptions().subs.filter { it.isBookSourceSubscription() }
                 .sortedWith(compareBy({ it.customOrder }, { it.name }))
-        } catch (failure: TimeoutCancellationException) {
-            currentCoroutineContext().ensureActive()
-            issue = mapSubscriptionListError(failure, records != null)
-        } catch (failure: CancellationException) {
-            throw failure
-        } catch (failure: Exception) {
-            issue = mapSubscriptionListError(failure, records != null)
         }
     }
 
@@ -91,16 +81,9 @@ internal fun SourceSubscriptionsScreen(
         issue = null
         scope.launch {
             try {
-                job()
-            } catch (failure: TimeoutCancellationException) {
-                currentCoroutineContext().ensureActive()
-                issue = mapError(failure)
-            } catch (failure: CancellationException) {
-                throw failure
-            } catch (_: SourceOperationUnresolved) {
-                // The outer source host presents recovery for the original receipt.
-            } catch (failure: Exception) {
-                issue = mapError(failure)
+                runSourceHostAction(ignoreUnresolved = true, onFailure = { issue = mapError(it) }) {
+                    job()
+                }
             } finally {
                 busy = false
             }

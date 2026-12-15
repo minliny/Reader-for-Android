@@ -151,6 +151,7 @@ class Wave3AHttpClientTest {
         M2Loopback().use { fixture ->
             val network = NetworkAndWebHost(File(home, "network"), FixtureWebEvaluator)
             val oversizedPath = "/host/oversized-meta-trigger"
+            val captured = CopyOnWriteArrayList<RawHttpCompletion>()
             val hostRouter = HostCapabilityRouter(SystemSurfaceHost(), network)
             val wrappedHost = object : StructuredHostCapabilities by hostRouter {
                 override suspend fun replyStructured(
@@ -159,29 +160,30 @@ class Wave3AHttpClientTest {
                     replyId: Long,
                 ): CoreHostReply {
                     val reply = hostRouter.replyStructured(capability, request, replyId)
-                    if (capability == ReaderHostCapability.HTTP_EXECUTE &&
-                        reply is CoreHostReply.RawHttp &&
-                        request.contains(oversizedPath)
-                    ) {
-                        val hugeMetadata = buildJsonObject {
-                            put("status", JsonPrimitive(200))
-                            put("headers", JsonObject(emptyMap()))
-                            put("finalUrl", JsonPrimitive(fixture.origin + oversizedPath))
-                            put("extra", JsonPrimitive("x".repeat(16 * 1024 * 1024 + 128)))
-                        }.toString()
-                        return CoreHostReply.RawHttp(
-                            reply.completion.copy(metadataJson = hugeMetadata, bodyBytes = ByteArray(0)),
-                        )
+                    if (capability == ReaderHostCapability.HTTP_EXECUTE && reply is CoreHostReply.RawHttp) {
+                        val finalReply = if (request.contains(oversizedPath)) {
+                            val hugeMetadata = buildJsonObject {
+                                put("status", JsonPrimitive(200))
+                                put("headers", JsonObject(emptyMap()))
+                                put("finalUrl", JsonPrimitive(fixture.origin + oversizedPath))
+                                put("extra", JsonPrimitive("x".repeat(16 * 1024 * 1024 + 128)))
+                            }.toString()
+                            CoreHostReply.RawHttp(
+                                reply.completion.copy(metadataJson = hugeMetadata, bodyBytes = ByteArray(0)),
+                            )
+                        } else {
+                            reply
+                        }
+                        captured.add(finalReply.completion)
+                        return finalReply
                     }
                     return reply
                 }
             }
-            val captured = CopyOnWriteArrayList<RawHttpCompletion>()
             val dbDir = File(home, "library").apply { mkdirs() }
             val core = CoreRuntimeActor.open(
                 ReaderRuntimeConfig(dataDirectory = dbDir.canonicalPath, freshStorageFormat = ReaderFreshStorageFormat.LIBRARY50),
                 wrappedHost,
-                onRawHttpCompletion = { captured.add(it) },
             ) { throw it }
             try {
                 val gbkBytes = byteArrayOf(0xD6.toByte(), 0xD0.toByte(), 0xCE.toByte(), 0xC4.toByte())

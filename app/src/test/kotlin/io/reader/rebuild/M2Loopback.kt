@@ -210,7 +210,7 @@ internal class M2Loopback : Closeable {
     }
 
     private fun serveOther(path: String, exchange: HttpExchange) {
-        val statusError = Regex("/host/status-error/(401|403|503)/(binary|nonutf8)").matchEntire(path)
+        val statusError = Regex("/host/status-error/(200|302|401|403|503)/(binary|nonutf8)").matchEntire(path)
         if (statusError != null) {
             val code = statusError.groupValues[1].toInt()
             if (statusError.groupValues[2] == "binary") {

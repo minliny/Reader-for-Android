@@ -4,10 +4,15 @@ import com.reader.core.ReaderCoreRuntime
 
 /** The queued Host request owns this restricted native asset context. */
 internal class CoreMangaAssets(
-    private val runtime: ReaderCoreRuntime,
+    private val runtime: CoreRuntimeBinding,
     val request: RequestIdentity,
     val operationId: Long,
 ) {
+    constructor(
+        runtime: ReaderCoreRuntime,
+        request: RequestIdentity,
+        operationId: Long,
+    ) : this(JniCoreRuntimeBinding(runtime), request, operationId)
     fun begin(bytes: Long): Long {
         require(bytes in 1..ASSET_LIMIT)
         return runtime.assetBegin(request.requestId, operationId, bytes)
