@@ -14,6 +14,7 @@ import stat
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CHECK_SCRIPT = REPO_ROOT / "scripts/check-native-jni.py"
@@ -21,6 +22,12 @@ SPEC = importlib.util.spec_from_file_location("check_native_jni", CHECK_SCRIPT)
 MODULE = importlib.util.module_from_spec(SPEC)
 assert SPEC is not None and SPEC.loader is not None
 SPEC.loader.exec_module(MODULE)
+
+APK_CHECK_SCRIPT = REPO_ROOT / "scripts/check-unsigned-apks.py"
+APK_SPEC = importlib.util.spec_from_file_location("check_unsigned_apks", APK_CHECK_SCRIPT)
+APK_MODULE = importlib.util.module_from_spec(APK_SPEC)
+assert APK_SPEC is not None and APK_SPEC.loader is not None
+APK_SPEC.loader.exec_module(APK_MODULE)
 
 EXPECTED_SYMBOLS = MODULE.EXPECTED_JNI_SYMBOLS
 PIN_A = "05b6e216f93abfccfd045f35f265f330253e3e0d"
@@ -265,6 +272,62 @@ class CheckNativeJniTests(unittest.TestCase):
             res_missing = self.run_check(["--mode", "host", "--output", str(out_missing), "--pins", str(pins_missing)])
             self.assertNotEqual(res_missing.returncode, 0)
             self.assertIn("jni-receipt-host.json", res_missing.stderr + res_missing.stdout)
+
+    def test_verify_android_native_jni_rejects_27_symbol_and_stale_receipt(self):
+        old_27 = [s for s in EXPECTED_SYMBOLS if not s.endswith("nativeCompleteHostRequestBytes")]
+        self.assertEqual(len(old_27), 27)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _, mock_readelf_28 = write_mock_nm_and_readelf(root / "bin28", EXPECTED_SYMBOLS)
+            _, mock_readelf_27 = write_mock_nm_and_readelf(root / "bin27", old_27)
+
+            # Valid 28-symbol Android artifact passes.
+            valid_root = root / "valid"
+            out_valid, pins_valid = write_fixture(
+                valid_root, "android", "android", lib_bytes=b"mock-elf-android-28"
+            )
+            with mock.patch.dict(os.environ, {"READER_LLVM_READELF": str(mock_readelf_28)}):
+                self.assertEqual(
+                    APK_MODULE.verify_android_native_jni(out_valid, pins_valid),
+                    b"mock-elf-android-28",
+                )
+
+            # 27-symbol Android binary is rejected even when exports txt lists 28 symbols.
+            bad27_root = root / "bad27"
+            out_27, pins_27 = write_fixture(
+                bad27_root,
+                "android",
+                "android",
+                exported_txt_symbols=EXPECTED_SYMBOLS,
+                lib_bytes=b"mock-elf-android-27",
+            )
+            with mock.patch.dict(os.environ, {"READER_LLVM_READELF": str(mock_readelf_27)}):
+                with self.assertRaises(subprocess.CalledProcessError) as err_27:
+                    APK_MODULE.verify_android_native_jni(out_27, pins_27)
+            self.assertNotEqual(err_27.exception.returncode, 0)
+            self.assertIn(
+                "nativeCompleteHostRequestBytes",
+                (err_27.exception.stderr or "") + (err_27.exception.output or ""),
+            )
+
+            # Stale-receipt Android artifact (identity/receipt commit != pins.json) is rejected.
+            stale_root = root / "stale-receipt"
+            out_stale, pins_stale = write_fixture(
+                stale_root,
+                "android",
+                "android",
+                core_pin=PIN_A,
+                identity_commit=PIN_B,
+                lib_bytes=b"mock-elf-android-stale",
+            )
+            with mock.patch.dict(os.environ, {"READER_LLVM_READELF": str(mock_readelf_28)}):
+                with self.assertRaises(subprocess.CalledProcessError) as err_stale:
+                    APK_MODULE.verify_android_native_jni(out_stale, pins_stale)
+            self.assertNotEqual(err_stale.exception.returncode, 0)
+            self.assertIn(
+                "gitCommit",
+                (err_stale.exception.stderr or "") + (err_stale.exception.output or ""),
+            )
 
 
 if __name__ == "__main__":

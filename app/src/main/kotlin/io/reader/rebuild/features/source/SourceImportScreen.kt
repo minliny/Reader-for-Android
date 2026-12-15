@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.reader.core.protocol.M2HostErrorCode
 import com.reader.core.theme.ReaderDesignMetrics as Metrics
 import com.reader.core.theme.ReaderIconRegistry as Icons
 import io.reader.rebuild.design.LocalReaderColors
@@ -42,6 +43,7 @@ import io.reader.rebuild.design.ReaderIcon
 import io.reader.rebuild.design.ReaderTaskProgress
 import io.reader.rebuild.design.ReaderTaskProgressState
 import io.reader.rebuild.design.readerTextStyle
+import io.reader.rebuild.host.network.NetworkHostFailure
 import io.reader.rebuild.host.storage.AuthorizedDocument
 import java.io.ByteArrayOutputStream
 import java.net.URI
@@ -97,13 +99,13 @@ internal fun SourceImportScreen(
                 selection = candidates.accepted.filter { it.existing == null }
                     .map { requireNotNull(it.input.sourceId) }.toSet()
                 preflight = candidates
-            } catch (_: TimeoutCancellationException) {
+            } catch (failure: TimeoutCancellationException) {
                 currentCoroutineContext().ensureActive()
-                error = "读取书源超时，请检查网络或来源地址后重试。"
+                error = mapSourceImportPreviewError(failure)
             } catch (failure: CancellationException) {
                 throw failure
-            } catch (_: Exception) {
-                error = "无法预览书源。请检查规则 JSON 或来源地址。"
+            } catch (failure: Exception) {
+                error = mapSourceImportPreviewError(failure)
             } finally {
                 submitting = false
             }
@@ -267,6 +269,16 @@ private fun SourceImportSteps(step: Int) {
             }
         }
     }
+}
+
+internal fun Throwable.isHostTimeout(): Boolean =
+    this is TimeoutCancellationException ||
+        (this is NetworkHostFailure && code == M2HostErrorCode.TIMEOUT)
+
+internal fun mapSourceImportPreviewError(failure: Throwable): String? = when {
+    failure.isHostTimeout() -> "读取书源超时，请检查网络或来源地址后重试。"
+    failure is CancellationException -> null
+    else -> "无法预览书源。请检查规则 JSON 或来源地址。"
 }
 
 internal fun validSourceDocumentUrl(text: String): Boolean = runCatching {

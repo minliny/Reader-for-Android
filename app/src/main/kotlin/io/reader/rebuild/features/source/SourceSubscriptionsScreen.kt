@@ -75,32 +75,32 @@ internal fun SourceSubscriptionsScreen(
         try {
             records = coordinator.subscriptions().subs.filter { it.isBookSourceSubscription() }
                 .sortedWith(compareBy({ it.customOrder }, { it.name }))
-        } catch (_: TimeoutCancellationException) {
+        } catch (failure: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            issue = if (records == null) "读取规则订阅超时" else "刷新订阅超时，已保留原列表"
+            issue = mapSubscriptionListError(failure, records != null)
         } catch (failure: CancellationException) {
             throw failure
-        } catch (_: Exception) {
-            issue = if (records == null) "无法读取规则订阅" else "暂时无法刷新订阅，已保留原列表"
+        } catch (failure: Exception) {
+            issue = mapSubscriptionListError(failure, records != null)
         }
     }
 
-    fun doWork(errorText: String, job: suspend () -> Unit) {
+    fun doWork(mapError: (Throwable) -> String?, job: suspend () -> Unit) {
         if (busy || unresolved != null) return
         busy = true
         issue = null
         scope.launch {
             try {
                 job()
-            } catch (_: TimeoutCancellationException) {
+            } catch (failure: TimeoutCancellationException) {
                 currentCoroutineContext().ensureActive()
-                issue = errorText
+                issue = mapError(failure)
             } catch (failure: CancellationException) {
                 throw failure
             } catch (_: SourceOperationUnresolved) {
                 // The outer source host presents recovery for the original receipt.
-            } catch (_: Exception) {
-                issue = errorText
+            } catch (failure: Exception) {
+                issue = mapError(failure)
             } finally {
                 busy = false
             }
@@ -141,7 +141,13 @@ internal fun SourceSubscriptionsScreen(
                 onConfirm = {
                     val confirmed = confirmingDiff.orEmpty()
                     confirmingDiff = null
-                    if (confirmed.isNotEmpty()) doWork("无法应用所选变更。可重新预览后再试。") {
+                    if (confirmed.isNotEmpty()) doWork({ failure ->
+                        mapSubscriptionWorkError(
+                            failure = failure,
+                            timeoutError = "应用订阅变更超时，请稍后重试。",
+                            fallbackError = "无法应用所选变更。可重新预览后再试。",
+                        )
+                    }) {
                         check(coordinator.confirmSubscription(current.preview, confirmed.toList())
                             is M2RulesMutationReceiptRuleSubUpdateApplyV1)
                         backToList()
@@ -180,7 +186,7 @@ internal fun SourceSubscriptionsScreen(
                             Row {
                                 val allowed = !busy && unresolved == null
                                 SourceTextAction("版本差异", {
-                                    doWork("暂时无法预览订阅版本。请核对链接后重试。") {
+                                    doWork(::mapSubscriptionPreviewError) {
                                         route = SubscriptionRoute.Diff(coordinator.fetchSubscriptionPreview(subscription))
                                     }
                                 }, allowed)
@@ -205,10 +211,42 @@ internal fun SourceSubscriptionsScreen(
         onConfirm = {
             val confirmed = deleting
             deleting = null
-            if (confirmed != null) doWork("订阅删除未完成，已保留原列表。") {
+            if (confirmed != null) doWork({ failure ->
+                mapSubscriptionWorkError(
+                    failure = failure,
+                    timeoutError = "删除规则订阅超时，已保留原列表。",
+                    fallbackError = "订阅删除未完成，已保留原列表。",
+                )
+            }) {
                 check(coordinator.deleteSubscription(confirmed.id) is M2RulesMutationReceiptRuleSubDelete)
                 revision++
             }
         },
     )
+}
+
+private const val SUBSCRIPTION_PREVIEW_TIMEOUT_ERROR = "预览订阅版本超时，请检查网络或订阅链接后重试。"
+private const val SUBSCRIPTION_PREVIEW_FALLBACK_ERROR = "暂时无法预览订阅版本。请核对链接后重试。"
+
+internal fun mapSubscriptionListError(failure: Throwable, hasRecords: Boolean): String? = when {
+    failure.isHostTimeout() -> if (hasRecords) "刷新订阅超时，已保留原列表" else "读取规则订阅超时"
+    failure is CancellationException -> null
+    else -> if (hasRecords) "暂时无法刷新订阅，已保留原列表" else "无法读取规则订阅"
+}
+
+internal fun mapSubscriptionPreviewError(failure: Throwable): String? =
+    mapSubscriptionWorkError(
+        failure = failure,
+        timeoutError = SUBSCRIPTION_PREVIEW_TIMEOUT_ERROR,
+        fallbackError = SUBSCRIPTION_PREVIEW_FALLBACK_ERROR,
+    )
+
+internal fun mapSubscriptionWorkError(
+    failure: Throwable,
+    timeoutError: String,
+    fallbackError: String,
+): String? = when {
+    failure.isHostTimeout() -> timeoutError
+    failure is CancellationException -> null
+    else -> fallbackError
 }

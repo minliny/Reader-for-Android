@@ -7,6 +7,7 @@ import com.reader.core.protocol.M2HostErrorCode
 import com.reader.core.protocol.M2HostErrorDiagnostics
 import com.reader.core.protocol.M2HostErrorParams
 import com.reader.core.protocol.M2HostErrorPhase
+import com.reader.core.protocol.ReaderCommandMethod
 import com.reader.core.protocol.ReaderCoreError
 import com.reader.core.protocol.ReaderErrorCode
 import com.reader.core.protocol.ReaderHostCapability
@@ -121,6 +122,9 @@ private data class EventHeader(
     val operationId: Long? = null,
 )
 
+@Serializable
+private data class CommandMethodHeader(val method: String)
+
 internal class CoreRuntimeActor private constructor(
     private val binding: ReaderCoreRuntime,
     private val host: HostCapabilities,
@@ -139,6 +143,7 @@ internal class CoreRuntimeActor private constructor(
     private val hostReplies = ConcurrentHashMap<RequestIdentity, RequestIdentity>()
     private val hostWork = mutableMapOf<RequestIdentity, MutableMap<Long, Job>>()
     private val cancelled = mutableSetOf<RequestIdentity>()
+    private val retiredCancelledControls = ArrayDeque<RequestIdentity>()
     @Volatile private var closing = false
     @Volatile private var stopping = false
     private val consumer = scope.launch { consume() }
@@ -214,32 +219,42 @@ internal class CoreRuntimeActor private constructor(
         when (event.type) {
             "result", "error" -> {
                 if (owner == null) {
-                    val original = hostReplies.remove(key)
                     val failure = if (event.type == "error") rejected(wire)
                         else IllegalStateException("Unexpected terminal $key")
                     binding.ackEvent(delivery)
-                    if (original != null) {
-                        val removed = synchronized(state) {
-                            if (original in cancelled || !pending.containsKey(original)) {
-                                null
-                            } else {
+                    var deferredFailure: (() -> Unit)? = null
+                    var shouldReport = false
+                    synchronized(state) {
+                        val original = hostReplies.remove(key)
+                        if (original != null) {
+                            if (!stopping && pending.containsKey(original) && original !in cancelled) {
                                 hostWork.remove(original)?.values?.toList()?.forEach(Job::cancel)
-                                hostReplies.entries.removeAll { it.value == original }
-                                pending.remove(original)
+                                // Leave pending[original] alive so Core's CANCELLED terminal settles it
+                                // and clears Core's active host operation.
+                                deferredFailure = cancelOrFailOriginalLocked(original, failure)
+                                shouldReport = true
                             }
+                        } else if (!retiredCancelledControls.remove(key)) {
+                            shouldReport = true
                         }
-                        removed?.result?.completeExceptionally(failure)
-                    } else {
-                        report(failure)
                     }
+                    deferredFailure?.invoke()
+                    if (shouldReport) report(failure)
                 } else {
                     val settle = owner.decode(wire, event.type == "error", key)
                     binding.ackEvent(delivery)
                     synchronized(state) {
                         pending.remove(key, owner)
-                        cancelled.remove(key)
+                        val wasCancelled = cancelled.remove(key)
                         hostWork.remove(key)?.values?.toList()?.forEach(Job::cancel)
-                        hostReplies.entries.removeAll { it.value == key }
+                        val iterator = hostReplies.entries.iterator()
+                        while (iterator.hasNext()) {
+                            val entry = iterator.next()
+                            if (entry.value == key) {
+                                if (wasCancelled) recordRetiredCancelledControlLocked(entry.key)
+                                iterator.remove()
+                            }
+                        }
                     }
                     settle()
                 }
@@ -276,6 +291,15 @@ internal class CoreRuntimeActor private constructor(
                 job.start()
             }
         }
+    }
+
+    /** Caller must hold [state]. */
+    private fun recordRetiredCancelledControlLocked(controlKey: RequestIdentity) {
+        if (controlKey in retiredCancelledControls) return
+        if (retiredCancelledControls.size >= MAX_RETIRED_CANCELLED_CONTROLS) {
+            retiredCancelledControls.removeFirst()
+        }
+        retiredCancelledControls.addLast(controlKey)
     }
 
     /** Caller must hold [state]. Returns a local failure callback only when `binding.cancel` itself throws. */
@@ -340,10 +364,10 @@ internal class CoreRuntimeActor private constructor(
         ) ?: send()
     }
 
-    private sealed interface RawHttpFailureAction {
-        data object Drop : RawHttpFailureAction
-        data class ReportAndMaybeFail(val deferredFailure: (() -> Unit)?, val failure: Throwable) : RawHttpFailureAction
-        data class SendHostError(val errorKey: RequestIdentity, val errorId: Long, val status: Int) : RawHttpFailureAction
+    private sealed interface HttpFailureAction {
+        data object Drop : HttpFailureAction
+        data class ReportAndMaybeFail(val deferredFailure: (() -> Unit)?, val failure: Throwable) : HttpFailureAction
+        data class SendHostError(val errorKey: RequestIdentity, val errorId: Long, val status: Int) : HttpFailureAction
     }
 
     private suspend fun replyToHost(original: RequestIdentity, capability: ReaderHostCapability, operationId: Long,
@@ -377,21 +401,31 @@ internal class CoreRuntimeActor private constructor(
             if (canDispatch) {
                 when (completion) {
                     is CoreHostReply.Json -> {
-                        try {
-                            sendHostCommand(completion.command)
-                            delivered = true
-                        } catch (failure: Exception) {
-                            handleSendRejection(key, original, failure, alwaysReport = true)
+                        val isHttpComplete = capability == ReaderHostCapability.HTTP_EXECUTE &&
+                            !isHostErrorCommand(completion.command)
+                        if (isHttpComplete) {
+                            delivered = deliverHttpReply(original, key, operationId) {
+                                sendHostCommand(completion.command)
+                            }
+                        } else {
+                            try {
+                                sendHostCommand(completion.command)
+                                delivered = true
+                            } catch (failure: Exception) {
+                                handleSendRejection(
+                                    key = key,
+                                    original = original,
+                                    failure = failure,
+                                    alwaysReport = capability != ReaderHostCapability.HTTP_EXECUTE,
+                                )
+                            }
                         }
                     }
                     is CoreHostReply.RawHttp -> {
-                        deliverRawHttp(
-                            original = original,
-                            initialKey = key,
-                            initialId = id,
-                            completion = completion.completion,
-                        )
-                        delivered = true
+                        onRawHttpCompletion?.invoke(completion.completion)
+                        delivered = deliverHttpReply(original, key, completion.completion.operationId) {
+                            dispatchRawHttp(completion.completion, id)
+                        }
                     }
                 }
             }
@@ -400,45 +434,45 @@ internal class CoreRuntimeActor private constructor(
         }
     }
 
-    private fun deliverRawHttp(
+    private fun deliverHttpReply(
         original: RequestIdentity,
         initialKey: RequestIdentity,
-        initialId: Long,
-        completion: RawHttpCompletion,
-    ) {
-        onRawHttpCompletion?.invoke(completion)
+        operationId: Long,
+        dispatch: () -> Unit,
+    ): Boolean {
         try {
-            dispatchRawHttp(completion, initialId)
+            dispatch()
+            return true
         } catch (failure: ReaderCoreException) {
             val action = synchronized(state) {
                 hostReplies.remove(initialKey)
                 if (stopping || original in cancelled || !pending.containsKey(original)) {
-                    RawHttpFailureAction.Drop
+                    HttpFailureAction.Drop
                 } else {
                     when (val status = failure.status()) {
                         STATUS_INVALID_COMMAND, STATUS_BUSY, STATUS_RESOURCE_EXHAUSTED -> {
                             val errorId = nextId.incrementAndGet()
                             val errorKey = RequestIdentity(runtimeId, errorId)
                             hostReplies[errorKey] = original
-                            RawHttpFailureAction.SendHostError(errorKey, errorId, status)
+                            HttpFailureAction.SendHostError(errorKey, errorId, status)
                         }
                         // STATUS_PROTOCOL_ERROR (4) and other terminal send failures cancel the live Core operation and report once.
                         else -> {
                             val deferredFailure = cancelOrFailOriginalLocked(original, failure)
-                            RawHttpFailureAction.ReportAndMaybeFail(deferredFailure, failure)
+                            HttpFailureAction.ReportAndMaybeFail(deferredFailure, failure)
                         }
                     }
                 }
             }
             when (action) {
-                RawHttpFailureAction.Drop -> Unit
-                is RawHttpFailureAction.ReportAndMaybeFail -> {
+                HttpFailureAction.Drop -> Unit
+                is HttpFailureAction.ReportAndMaybeFail -> {
                     action.deferredFailure?.invoke()
                     report(action.failure)
                 }
-                is RawHttpFailureAction.SendHostError -> {
-                    val hostError = buildRawHttpRejectionHostError(
-                        operationId = completion.operationId,
+                is HttpFailureAction.SendHostError -> {
+                    val hostError = buildHttpRejectionHostError(
+                        operationId = operationId,
                         errorId = action.errorId,
                         status = action.status,
                         failure = failure,
@@ -450,12 +484,14 @@ internal class CoreRuntimeActor private constructor(
                     }
                 }
             }
+            return false
         } catch (failure: Exception) {
             handleSendRejection(initialKey, original, failure, alwaysReport = true)
+            return false
         }
     }
 
-    private fun buildRawHttpRejectionHostError(
+    private fun buildHttpRejectionHostError(
         operationId: Long,
         errorId: Long,
         status: Int,
@@ -515,6 +551,7 @@ internal class CoreRuntimeActor private constructor(
                     pending.clear()
                     hostReplies.clear()
                     cancelled.clear()
+                    retiredCancelledControls.clear()
                 }
             } finally {
                 closed.complete(Unit)
@@ -544,6 +581,13 @@ internal class CoreRuntimeActor private constructor(
         private const val STATUS_PROTOCOL_ERROR = 4
         private const val STATUS_BUSY = 5
         private const val STATUS_RESOURCE_EXHAUSTED = 6
+        private const val MAX_RETIRED_CANCELLED_CONTROLS = 64
+
+        private fun isHostErrorCommand(command: String): Boolean =
+            runCatching {
+                ReaderProtocolJson.decodeFromString<CommandMethodHeader>(command).method ==
+                    ReaderCommandMethod.HOST_ERROR.wireValue
+            }.getOrDefault(false)
 
         private fun rejected(wire: String) = CoreRejected(
             ReaderProtocolJson.decodeFromString<ReaderM1ErrorEvent>(wire).error,

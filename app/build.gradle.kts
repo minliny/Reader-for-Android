@@ -15,11 +15,41 @@ val readerApplicationId = providers.gradleProperty("readerApplicationId")
     .getOrElse("io.reader.minliny.rebuild.android.dev")
 
 val pinsFile = rootProject.layout.projectDirectory.file("pins.json")
+val checkNativeJniScript = rootProject.layout.projectDirectory.file("scripts/check-native-jni.py")
 val pinsMap = JsonSlurper().parseText(providers.fileContents(pinsFile).asText.get()) as? Map<*, *>
     ?: error("Invalid JSON object in pins.json")
 val pinnedCoreCommit = (pinsMap["core"] as? String)
     ?.takeIf { Regex("^[0-9a-f]{40}$").matches(it) }
     ?: error("Missing 40-char core pin in pins.json")
+
+val checkAndroidJni = tasks.register<Exec>("checkAndroidJni") {
+    workingDir(rootProject.projectDir)
+    inputs.file(pinsFile)
+    inputs.file(checkNativeJniScript)
+    inputs.files(
+        nativeOutput.file("jni-receipt-android.json"),
+        nativeOutput.file("core-identity-android.json"),
+        nativeOutput.file("core-inputs-android.json"),
+        nativeOutput.file("jni-exports-android.txt"),
+        nativeOutput.dir("android-jni/libs"),
+    )
+    outputs.upToDateWhen { false }
+    commandLine("python3", "scripts/check-native-jni.py", "--mode", "android")
+}
+val checkHostJni = tasks.register<Exec>("checkHostJni") {
+    workingDir(rootProject.projectDir)
+    inputs.file(pinsFile)
+    inputs.file(checkNativeJniScript)
+    inputs.files(
+        nativeHostOutput.file("jni-receipt-host.json"),
+        nativeHostOutput.file("core-identity-host.json"),
+        nativeHostOutput.file("core-inputs-host.json"),
+        nativeHostOutput.file("jni-exports-host.txt"),
+        nativeHostOutput.dir("host-jni/lib"),
+    )
+    outputs.upToDateWhen { false }
+    commandLine("python3", "scripts/check-native-jni.py", "--mode", "host")
+}
 
 android {
     namespace = "io.reader.rebuild"
@@ -60,10 +90,15 @@ android {
         if (goldenCandidates.isNullOrBlank()) {
             it.exclude("**/ReaderGoldenCandidateRecorder*")
         }
+        it.dependsOn(checkHostJni)
         it.jvmArgs("-Xcheck:jni", "-Djava.library.path=${nativeHostOutput.dir("host-jni/lib").asFile}")
         it.systemProperty("reader.fixture", file("src/androidTest/assets/fixtures/m1-window.epub").absolutePath)
         it.systemProperty("reader.hostFixtures", file("src/test/resources/m1").absolutePath)
         it.inputs.file(pinsFile)
+        it.inputs.files(
+            nativeHostOutput.file("jni-receipt-host.json"),
+            nativeHostOutput.dir("host-jni/lib"),
+        )
         it.systemProperty("reader.pins", pinsFile.asFile.absolutePath)
         it.doFirst { it.systemProperty("reader.cold.classpath", it.classpath.asPath) }
         it.testLogging.showStandardStreams = true
@@ -108,17 +143,6 @@ val pinnedInputs = tasks.register<Exec>("checkPinnedInputs") {
 }
 tasks.named("preBuild") { dependsOn(pinnedInputs) }
 
-val checkAndroidJni = tasks.register<Exec>("checkAndroidJni") {
-    workingDir(rootProject.projectDir)
-    commandLine("python3", "scripts/check-native-jni.py", "--mode", "android")
-}
-val checkHostJni = tasks.register<Exec>("checkHostJni") {
-    workingDir(rootProject.projectDir)
-    commandLine("python3", "scripts/check-native-jni.py", "--mode", "host")
-}
 tasks.matching { it.name == "mergeDebugJniLibFolders" || it.name == "mergeReleaseJniLibFolders" }.configureEach {
     dependsOn(checkAndroidJni)
-}
-tasks.matching { it.name == "testDebugUnitTest" }.configureEach {
-    dependsOn(checkHostJni)
 }

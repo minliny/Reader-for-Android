@@ -17,6 +17,9 @@ import com.reader.core.protocol.ReaderProtocolJson
 import io.reader.rebuild.core.CoreRejected
 import io.reader.rebuild.features.reading.OnlineReadingCoordinator
 import io.reader.rebuild.features.source.SourceManagementCoordinator
+import io.reader.rebuild.features.source.mapSourceImportPreviewError
+import io.reader.rebuild.features.source.mapSubscriptionListError
+import io.reader.rebuild.features.source.mapSubscriptionPreviewError
 import io.reader.rebuild.host.network.NetworkHostFailure
 import java.net.URLEncoder
 import java.util.Base64
@@ -245,6 +248,13 @@ class Wave3ASourceImportTest {
                     check(importTimeout is NetworkHostFailure && importTimeout.code == M2HostErrorCode.TIMEOUT) {
                         "Expected NetworkHostFailure(TIMEOUT) for preflightImportUrl, got $importTimeout"
                     }
+                    val importTimeoutMessage = mapSourceImportPreviewError(importTimeout)
+                    check(importTimeoutMessage != null && importTimeoutMessage.contains("超时") &&
+                        !importTimeoutMessage.contains("JSON")) {
+                        "Expected explicit timeout copy for preflightImportUrl, got $importTimeoutMessage"
+                    }
+                    check(mapSubscriptionListError(importTimeout, hasRecords = false) == "读取规则订阅超时")
+                    check(mapSubscriptionListError(importTimeout, hasRecords = true) == "刷新订阅超时，已保留原列表")
                 } finally {
                     importTimeoutHold.release()
                     fixture.release("/host/import-doc")
@@ -256,10 +266,20 @@ class Wave3ASourceImportTest {
                     check(subTimeout is NetworkHostFailure && subTimeout.code == M2HostErrorCode.TIMEOUT) {
                         "Expected NetworkHostFailure(TIMEOUT) for fetchSubscriptionPreview, got $subTimeout"
                     }
+                    val subTimeoutMessage = mapSubscriptionPreviewError(subTimeout)
+                    check(subTimeoutMessage != null && subTimeoutMessage.contains("超时") &&
+                        !subTimeoutMessage.contains("核对链接")) {
+                        "Expected explicit timeout copy for fetchSubscriptionPreview, got $subTimeoutMessage"
+                    }
                 } finally {
                     subTimeoutHold.release()
                     fixture.release("/host/import-doc")
                 }
+
+                // Non-timeout failures still map to fallback JSON/link error copy.
+                val invalidDocFailure = NetworkHostFailure.invalid("bad json")
+                check(mapSourceImportPreviewError(invalidDocFailure)?.contains("JSON") == true)
+                check(mapSubscriptionPreviewError(NetworkHostFailure.http(503))?.contains("核对链接") == true)
 
                 // 2. Outer user coroutine cancellation during held preflightImportUrl and fetchSubscriptionPreview throws CancellationException, NOT NetworkHostFailure.
                 val importCancelHold = fixture.hold("/host/import-doc")
@@ -271,6 +291,7 @@ class Wave3ASourceImportTest {
                     check(cancelled is CancellationException && cancelled !is NetworkHostFailure) {
                         "Expected CancellationException for cancelled preflightImportUrl, got $cancelled"
                     }
+                    check(mapSourceImportPreviewError(cancelled) == null)
                 } finally {
                     importCancelHold.release()
                     fixture.release("/host/import-doc")
@@ -285,6 +306,7 @@ class Wave3ASourceImportTest {
                     check(cancelled is CancellationException && cancelled !is NetworkHostFailure) {
                         "Expected CancellationException for cancelled fetchSubscriptionPreview, got $cancelled"
                     }
+                    check(mapSubscriptionPreviewError(cancelled) == null)
                 } finally {
                     subCancelHold.release()
                     fixture.release("/host/import-doc")

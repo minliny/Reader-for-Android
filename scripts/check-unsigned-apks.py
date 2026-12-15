@@ -14,7 +14,10 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 SDK = Path(os.environ.get('ANDROID_HOME', Path.home() / 'Library/Android/sdk'))
 TOOLS = SDK / 'build-tools/36.1.0'
-ELF = next((SDK / 'ndk/26.3.11579264/toolchains/llvm/prebuilt').glob('*/bin/llvm-readelf'))
+
+
+def find_elf():
+    return next((SDK / 'ndk/26.3.11579264/toolchains/llvm/prebuilt').glob('*/bin/llvm-readelf'))
 MAIN = 'app/src/main/'
 RUNTIME = 'assets/reader_ebook_runtime/'
 DESIGN = 'assets/reader_design/'
@@ -64,14 +67,40 @@ def check_native_payload(apk, archive, library, expected_bytes=None):
     with tempfile.TemporaryDirectory() as temp:
         artifact = Path(temp) / Path(library).name
         artifact.write_bytes(binary)
-        readelf = subprocess.check_output([ELF, '-lW', artifact], text=True)
+        elf = find_elf()
+        readelf = subprocess.check_output([elf, '-lW', artifact], text=True)
         if library == LIBRARY:
-            symbols = subprocess.check_output([ELF, '--dyn-syms', '-W', artifact], text=True)
+            symbols = subprocess.check_output([elf, '--dyn-syms', '-W', artifact], text=True)
             flock = next(line.strip() for line in symbols.splitlines() if 'flock@LIBC' in line)
             print(f'Core JNI symbol {flock}')
     loads = [line.split()[-1] for line in readelf.splitlines() if line.strip().startswith('LOAD ')]
     assert len(loads) == 3 and set(loads) == {'0x4000'}, readelf
     print(f'{library} {len(loads)} ELF LOAD segments aligned at 16384, ZIP offset {data_offset}, sha256 {digest}')
+
+
+def verify_android_native_jni(native_dir, pins_path):
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / 'scripts/check-native-jni.py'),
+            '--mode',
+            'android',
+            '--output',
+            str(native_dir),
+            '--pins',
+            str(pins_path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.stdout:
+        print(result.stdout, end='')
+    if result.returncode != 0:
+        if result.stderr:
+            sys.stderr.write(result.stderr)
+        result.check_returncode()
+    return (native_dir / 'android-jni/libs/arm64-v8a/libreader_core_jni.so').read_bytes()
 
 
 def main():
@@ -82,17 +111,7 @@ def main():
                if key.removeprefix(MAIN).startswith(prefixes)}
     fixture_sha = outputs['app/src/androidTest/' + FIXTURE]['sha256']
     native_dir = ROOT / '.build/native-m3'
-    native = native_dir / 'android-jni/libs/arm64-v8a/libreader_core_jni.so'
-    core_pin = json.loads((ROOT / 'pins.json').read_text(encoding='utf-8'))['core']
-    identity_file = native_dir / 'core-identity-android.json'
-    receipt_file = native_dir / 'jni-receipt-android.json'
-    identity = json.loads(identity_file.read_text(encoding='utf-8'))
-    receipt = json.loads(receipt_file.read_text(encoding='utf-8'))
-    assert identity.get('gitCommit') == core_pin and identity.get('gitDirty') is False, identity
-    assert receipt.get('coreCommit') == core_pin and receipt.get('mode') == 'android', receipt
-    assert receipt.get('identitySha256') == sha(identity_file.read_bytes()), receipt
-    native_bytes = native.read_bytes()
-    assert receipt.get('librarySha256') == sha(native_bytes), receipt
+    native_bytes = verify_android_native_jni(native_dir, ROOT / 'pins.json')
     goldens = ROOT / 'app/src/test/resources/goldens'
     golden_pngs = {sha(path.read_bytes()) for path in goldens.glob('*.png')}
     for apk, test in [(production, False), (instrument, True)]:
