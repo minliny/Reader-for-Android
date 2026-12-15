@@ -181,9 +181,15 @@ internal class CoreRuntimeActor private constructor(
     private val closed = CompletableDeferred<Unit>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pending = ConcurrentHashMap<RequestIdentity, Pending<*>>()
+    private class HostReplyEntry(
+        val original: RequestIdentity,
+        var accepted: Boolean = false,
+        var retiredOnCancel: Boolean = false,
+    )
+
     // Core resumes the original command on accepted host.complete/host.error. Only
     // a rejected control command has a terminal under its own request identifier.
-    private val hostReplies = ConcurrentHashMap<RequestIdentity, RequestIdentity>()
+    private val hostReplies = ConcurrentHashMap<RequestIdentity, HostReplyEntry>()
     private val hostWork = mutableMapOf<RequestIdentity, MutableMap<Long, Job>>()
     private val cancelled = mutableSetOf<RequestIdentity>()
     private val retiredCancelledControls = ArrayDeque<RequestIdentity>()
@@ -259,7 +265,7 @@ internal class CoreRuntimeActor private constructor(
                     var deferredFailure: (() -> Unit)? = null
                     var reportedFailure: Throwable? = null
                     synchronized(state) {
-                        val original = hostReplies.remove(key)
+                        val original = hostReplies.remove(key)?.original
                         if (original != null) {
                             if (!stopping && pending.containsKey(original) && original !in cancelled) {
                                 hostWork.remove(original)?.values?.toList()?.forEach(Job::cancel)
@@ -294,9 +300,17 @@ internal class CoreRuntimeActor private constructor(
                         val iterator = hostReplies.entries.iterator()
                         while (iterator.hasNext()) {
                             val entry = iterator.next()
-                            if (entry.value == key) {
-                                if (wasCancelled) recordRetiredCancelledControlLocked(entry.key)
-                                iterator.remove()
+                            if (entry.value.original == key) {
+                                if (wasCancelled) {
+                                    if (entry.value.accepted) {
+                                        recordRetiredCancelledControlLocked(entry.key)
+                                        iterator.remove()
+                                    } else {
+                                        entry.value.retiredOnCancel = true
+                                    }
+                                } else {
+                                    iterator.remove()
+                                }
                             }
                         }
                     }
@@ -348,6 +362,16 @@ internal class CoreRuntimeActor private constructor(
         retiredCancelledControls.addLast(controlKey)
     }
 
+    private fun onHostReplyAccepted(key: RequestIdentity) = synchronized(state) {
+        val entry = hostReplies[key] ?: return@synchronized
+        if (entry.retiredOnCancel) {
+            hostReplies.remove(key)
+            recordRetiredCancelledControlLocked(key)
+        } else {
+            entry.accepted = true
+        }
+    }
+
     /** Caller must hold [state]. Returns a local failure callback only when `binding.cancel` itself throws. */
     private fun cancelOrFailOriginalLocked(
         original: RequestIdentity,
@@ -359,7 +383,7 @@ internal class CoreRuntimeActor private constructor(
             null
         } catch (_: Throwable) {
             cancelled.remove(original)
-            hostReplies.entries.removeAll { it.value == original }
+            hostReplies.entries.removeAll { it.value.original == original }
             val removed = pending.remove(original)
             if (removed != null) {
                 { removed.result.completeExceptionally(failure) }
@@ -391,6 +415,7 @@ internal class CoreRuntimeActor private constructor(
     private fun sendHostErrorCommand(errorKey: RequestIdentity, original: RequestIdentity, hostError: String) {
         try {
             binding.send(hostError)
+            onHostReplyAccepted(errorKey)
         } catch (sendFailure: Exception) {
             handleSendRejection(errorKey, original, sendFailure, alwaysReport = false)
         }
@@ -424,7 +449,7 @@ internal class CoreRuntimeActor private constructor(
             val key = RequestIdentity(runtimeId, id)
             val canDispatch = synchronized(state) {
                 if (!stopping && pending.containsKey(original) && original !in cancelled) {
-                    hostReplies[key] = original
+                    hostReplies[key] = HostReplyEntry(original)
                     true
                 } else {
                     false
@@ -442,6 +467,7 @@ internal class CoreRuntimeActor private constructor(
                         } else {
                             try {
                                 binding.send(completion.command)
+                                onHostReplyAccepted(key)
                                 delivered = true
                             } catch (failure: Exception) {
                                 handleSendRejection(
@@ -478,6 +504,7 @@ internal class CoreRuntimeActor private constructor(
     ): Boolean {
         try {
             dispatch()
+            onHostReplyAccepted(initialKey)
             return true
         } catch (failure: ReaderCoreException) {
             val action = synchronized(state) {
@@ -489,7 +516,7 @@ internal class CoreRuntimeActor private constructor(
                         STATUS_INVALID_COMMAND, STATUS_BUSY, STATUS_RESOURCE_EXHAUSTED -> {
                             val errorId = nextId.incrementAndGet()
                             val errorKey = RequestIdentity(runtimeId, errorId)
-                            hostReplies[errorKey] = original
+                            hostReplies[errorKey] = HostReplyEntry(original)
                             HttpFailureAction.SendHostError(errorKey, errorId, status)
                         }
                         // STATUS_PROTOCOL_ERROR (4) and other terminal send failures cancel the live Core operation and report once.
