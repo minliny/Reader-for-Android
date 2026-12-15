@@ -1,7 +1,6 @@
 package io.reader.rebuild
 
 import com.reader.core.ReaderCoreException
-import com.reader.core.protocol.BookshelfAddParams
 import com.reader.core.protocol.HostErrorCode
 import com.reader.core.protocol.M2HostHttpRequest
 import com.reader.core.protocol.M2HttpExecuteSmokeParams
@@ -9,6 +8,7 @@ import com.reader.core.protocol.ReaderErrorCode
 import com.reader.core.protocol.ReaderFreshStorageFormat
 import com.reader.core.protocol.ReaderHostCapability
 import com.reader.core.protocol.ReaderM1
+import com.reader.core.protocol.ReaderM1ErrorEvent
 import com.reader.core.protocol.ReaderM2
 import com.reader.core.protocol.ReaderProtocolJson
 import com.reader.core.protocol.ReaderRuntimeConfig
@@ -20,6 +20,7 @@ import io.reader.rebuild.core.CoreRuntimeHooks
 import io.reader.rebuild.core.HostCapabilityRouter
 import io.reader.rebuild.core.InFlightCounts
 import io.reader.rebuild.core.RequestIdentity
+import io.reader.rebuild.core.RetiredControlTrackingOverflowException
 import io.reader.rebuild.core.StructuredHostCapabilities
 import io.reader.rebuild.host.network.NetworkAndWebHost
 import io.reader.rebuild.host.system.SystemSurfaceHost
@@ -29,6 +30,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -504,73 +506,161 @@ class CoreRuntimeActorCancelRaceTest {
     }
 
     @Test fun n17AsyncControlErrorOrder2CancelledBeforeLateControlErrorDropsCleanly() = runBlocking {
-        val hostSendEntered = CountDownLatch(1)
-        val allowHostSend = CountDownLatch(1)
-        val hostSendCompleted = CountDownLatch(1)
-        val armedLateErrorWatch = AtomicBoolean(false)
-        val lateControlErrorSeen = CountDownLatch(1)
-        val dbDirRef = AtomicReference<File>()
+        val controlRequestId = AtomicLong(0L)
+        val controlCommandSent = CountDownLatch(1)
+        val controlErrorDeferred = CountDownLatch(1)
+        val releaseControlError = AtomicBoolean(false)
+        val lateControlErrorAccepted = CountDownLatch(1)
+        val acceptedEvents = CopyOnWriteArrayList<String>()
         withActorFixture(
             wrapHost = malformedHostErrorWrapHost(),
             hooks = CoreRuntimeHooks(
                 hostCommandSender = { command, send ->
-                    if (command.contains("\"host.error\"") && armedLateErrorWatch.compareAndSet(false, true)) {
-                        hostSendEntered.countDown()
-                        check(allowHostSend.await(5, TimeUnit.SECONDS))
+                    if (command.contains("\"host.error\"")) {
+                        controlRequestId.set(parseCommandRequestId(command))
                         send()
-                        hostSendCompleted.countDown()
+                        controlCommandSent.countDown()
                     } else {
                         send()
                     }
                 },
+                shouldDeferEvent = { wire ->
+                    val controlId = controlRequestId.get()
+                    val error = if (controlId > 0L) parseErrorEvent(wire) else null
+                    val defer = error != null && error.second == controlId && !releaseControlError.get()
+                    if (defer) controlErrorDeferred.countDown()
+                    defer
+                },
                 onBeforeAccept = { wire ->
-                    if (armedLateErrorWatch.get() && wire.contains("INVALID_PARAMS")) {
-                        lateControlErrorSeen.countDown()
+                    parseErrorEvent(wire)?.let { (code, requestId) ->
+                        acceptedEvents.add("${code.wireValue}:$requestId")
+                        if (requestId == controlRequestId.get()) {
+                            lateControlErrorAccepted.countDown()
+                        }
                     }
                 },
             ),
-            onDbDir = { dbDirRef.set(it) },
         ) { fixture, actor, errors ->
-            val hostFixtures = File(requireNotNull(System.getProperty("reader.hostFixtures")))
-            val dbFile = File(requireNotNull(dbDirRef.get()), "reader-core.sqlite3")
             val pending = actor.submitHttp(fixture.origin + "/host/small")
-            check(hostSendEntered.await(5, TimeUnit.SECONDS))
-            val fence = ProcessBuilder(
-                "python3",
-                File(hostFixtures, "hold_storage_write.py").absolutePath,
-                dbFile.absolutePath,
-            ).redirectError(ProcessBuilder.Redirect.INHERIT).start()
-            try {
-                check(fence.inputStream.bufferedReader().readLine() == "locked")
-                val blocker = actor.submit(
-                    ReaderM1.bookshelfAdd,
-                    BookshelfAddParams(
-                        sourceId = "local",
-                        bookId = "order2-blocker",
-                        title = "Blocker",
-                        author = "Author",
-                    ),
-                )
-                allowHostSend.countDown()
-                check(hostSendCompleted.await(5, TimeUnit.SECONDS))
-                actor.cancelRead(pending.identity)
-                val cancelled = expectCoreFailure { withTimeout(4_000) { pending.await() } }
-                check(cancelled.detail.code == ReaderErrorCode.CANCELLED) { cancelled.detail }
-                fence.outputStream.use { it.write('\n'.code) }
-                check(fence.waitFor(5, TimeUnit.SECONDS) && fence.exitValue() == 0)
-                blocker.await()
-            } finally {
-                allowHostSend.countDown()
-                if (fence.isAlive) fence.destroyForcibly()
-            }
-            check(lateControlErrorSeen.await(5, TimeUnit.SECONDS)) { "Expected late async control error event" }
+            val originalRequestId = pending.identity.requestId
+            check(controlCommandSent.await(5, TimeUnit.SECONDS))
+            check(controlErrorDeferred.await(5, TimeUnit.SECONDS))
+            actor.cancelRead(pending.identity)
+            val cancelled = expectCoreFailure { withTimeout(4_000) { pending.await() } }
+            check(cancelled.detail.code == ReaderErrorCode.CANCELLED) { cancelled.detail }
+            releaseControlError.set(true)
+            check(lateControlErrorAccepted.await(5, TimeUnit.SECONDS)) { "Expected late async control error event" }
             assertActorAndCoreClean(fixture, actor)
+            check(acceptedEvents == listOf("CANCELLED:$originalRequestId", "INVALID_PARAMS:${controlRequestId.get()}")) {
+                "Unexpected accept order: $acceptedEvents"
+            }
             check(errors.isEmpty()) { "Expected zero spurious global errors, got $errors" }
         }
     }
 
-    private fun malformedHostErrorWrapHost(): (StructuredHostCapabilities) -> StructuredHostCapabilities {
-        val injectMalformedControl = AtomicBoolean(true)
+    @Test fun n18RetiredCancelledControlEvictionBoundaryReportsOverflowAndStaysAlive() = runBlocking {
+        val control1Id = AtomicLong(0L)
+        val control2Id = AtomicLong(0L)
+        val control1Sent = CountDownLatch(1)
+        val control2Sent = CountDownLatch(1)
+        val control1Deferred = CountDownLatch(1)
+        val control2Deferred = CountDownLatch(1)
+        val releaseControl1 = AtomicBoolean(false)
+        val releaseControl2 = AtomicBoolean(false)
+        val control1Accepted = CountDownLatch(1)
+        val control2Accepted = CountDownLatch(1)
+        val overflowReported = CountDownLatch(1)
+        withActorFixture(
+            wrapHost = malformedHostErrorWrapHost(maxInjections = 2),
+            maxRetiredCancelledControls = 1,
+            onReport = { if (it is RetiredControlTrackingOverflowException) overflowReported.countDown() },
+            hooks = CoreRuntimeHooks(
+                hostCommandSender = { command, send ->
+                    if (command.contains("\"host.error\"")) {
+                        val id = parseCommandRequestId(command)
+                        if (control1Id.compareAndSet(0L, id)) {
+                            send()
+                            control1Sent.countDown()
+                        } else if (control2Id.compareAndSet(0L, id)) {
+                            send()
+                            control2Sent.countDown()
+                        } else {
+                            send()
+                        }
+                    } else {
+                        send()
+                    }
+                },
+                shouldDeferEvent = { wire ->
+                    val requestId = parseErrorEvent(wire)?.second
+                    when {
+                        requestId != null && requestId == control1Id.get() && !releaseControl1.get() -> {
+                            control1Deferred.countDown()
+                            true
+                        }
+                        requestId != null && requestId == control2Id.get() && !releaseControl2.get() -> {
+                            control2Deferred.countDown()
+                            true
+                        }
+                        else -> false
+                    }
+                },
+                onBeforeAccept = { wire ->
+                    val requestId = parseErrorEvent(wire)?.second ?: return@CoreRuntimeHooks
+                    when (requestId) {
+                        control2Id.get() -> control2Accepted.countDown()
+                        control1Id.get() -> control1Accepted.countDown()
+                    }
+                },
+            ),
+        ) { fixture, actor, errors ->
+            val first = actor.submitHttp(fixture.origin + "/host/small")
+            check(control1Sent.await(5, TimeUnit.SECONDS))
+            check(control1Deferred.await(5, TimeUnit.SECONDS))
+            actor.cancelRead(first.identity)
+            val cancelled1 = expectCoreFailure { withTimeout(4_000) { first.await() } }
+            check(cancelled1.detail.code == ReaderErrorCode.CANCELLED) { cancelled1.detail }
+
+            val second = actor.submitHttp(fixture.origin + "/host/small")
+            check(control2Sent.await(5, TimeUnit.SECONDS))
+            check(control2Deferred.await(5, TimeUnit.SECONDS))
+            actor.cancelRead(second.identity)
+            val cancelled2 = expectCoreFailure { withTimeout(4_000) { second.await() } }
+            check(cancelled2.detail.code == ReaderErrorCode.CANCELLED) { cancelled2.detail }
+
+            releaseControl2.set(true)
+            check(control2Accepted.await(5, TimeUnit.SECONDS)) { "Expected control2 error acceptance" }
+            actor.call(ReaderM1.runtimeStatus, RuntimeStatusParams(includeCapacity = true))
+            check(errors.isEmpty()) { "Expected newest retired control2Id to drop cleanly, got $errors" }
+
+            releaseControl1.set(true)
+            check(control1Accepted.await(5, TimeUnit.SECONDS)) { "Expected control1 error acceptance" }
+            check(overflowReported.await(5, TimeUnit.SECONDS)) { "Expected RetiredControlTrackingOverflowException" }
+            val overflow = errors.singleOrNull() as? RetiredControlTrackingOverflowException
+                ?: error("Expected single RetiredControlTrackingOverflowException, got $errors")
+            check(overflow.controlRequestId == control1Id.get()) { overflow }
+            check(overflow.evictedCount == 1L) { overflow }
+            check(overflow.watermark == control1Id.get()) { overflow }
+            val cause = overflow.cause as? CoreRejected
+                ?: error("Expected CoreRejected cause, got ${overflow.cause}")
+            check(cause.detail.code == ReaderErrorCode.INVALID_PARAMS) { cause.detail }
+
+            assertActorAndCoreClean(fixture, actor)
+        }
+    }
+
+    private fun parseCommandRequestId(command: String): Long =
+        ReaderProtocolJson.parseToJsonElement(command).jsonObject["requestId"]!!.jsonPrimitive.content.toLong()
+
+    private fun parseErrorEvent(wire: String): Pair<ReaderErrorCode, Long>? {
+        val obj = ReaderProtocolJson.parseToJsonElement(wire).jsonObject
+        if (obj["type"]?.jsonPrimitive?.content != "error") return null
+        val event = ReaderProtocolJson.decodeFromString<ReaderM1ErrorEvent>(wire)
+        return event.error.code to event.requestId
+    }
+
+    private fun malformedHostErrorWrapHost(maxInjections: Int = 1): (StructuredHostCapabilities) -> StructuredHostCapabilities {
+        val remaining = AtomicInteger(maxInjections)
         return { router ->
             object : StructuredHostCapabilities by router {
                 override suspend fun replyStructured(
@@ -578,7 +668,7 @@ class CoreRuntimeActorCancelRaceTest {
                     request: String,
                     replyId: Long,
                 ): CoreHostReply {
-                    if (capability == ReaderHostCapability.HTTP_EXECUTE && injectMalformedControl.compareAndSet(true, false)) {
+                    if (capability == ReaderHostCapability.HTTP_EXECUTE && remaining.getAndDecrement() > 0) {
                         val operationId = ReaderProtocolJson.parseToJsonElement(request)
                             .jsonObject["operationId"]!!.jsonPrimitive.content.toLong()
                         // Accepted synchronously by JNI rc_runtime_send, then rejected asynchronously with INVALID_PARAMS.
@@ -605,8 +695,8 @@ class CoreRuntimeActorCancelRaceTest {
     private suspend fun withActorFixture(
         wrapHost: (StructuredHostCapabilities) -> StructuredHostCapabilities = { it },
         hooks: CoreRuntimeHooks? = null,
+        maxRetiredCancelledControls: Int = CoreRuntimeActor.MAX_RETIRED_CANCELLED_CONTROLS,
         onReport: (Throwable) -> Unit = {},
-        onDbDir: (File) -> Unit = {},
         block: suspend (M2Loopback, CoreRuntimeActor, CopyOnWriteArrayList<Throwable>) -> Unit,
     ) {
         val home = m2Temp()
@@ -615,11 +705,11 @@ class CoreRuntimeActorCancelRaceTest {
             val host = wrapHost(HostCapabilityRouter(SystemSurfaceHost(), network))
             val errors = CopyOnWriteArrayList<Throwable>()
             val dbDir = File(home, "library").apply { mkdirs() }
-            onDbDir(dbDir)
             val actor = CoreRuntimeActor.openWithHooks(
                 ReaderRuntimeConfig(dataDirectory = dbDir.canonicalPath, freshStorageFormat = ReaderFreshStorageFormat.LIBRARY50),
                 host,
                 hooks = hooks,
+                maxRetiredCancelledControls = maxRetiredCancelledControls,
                 report = {
                     errors.add(it)
                     onReport(it)

@@ -53,6 +53,18 @@ internal class CoreRuntimeHooks(
     val onBeforeAccept: ((String) -> Unit)? = null,
     val rawHttpDispatcher: ((operationId: Long, metadataJson: String, bodyBytes: ByteArray, requestId: Long, send: () -> Unit) -> Unit)? = null,
     val hostCommandSender: ((command: String, send: () -> Unit) -> Unit)? = null,
+    val shouldDeferEvent: ((String) -> Boolean)? = null,
+)
+
+internal class RetiredControlTrackingOverflowException(
+    val controlRequestId: Long,
+    val evictedCount: Long,
+    val watermark: Long,
+    cause: Throwable,
+) : IllegalStateException(
+    "Retired cancelled control tracking overflow for controlRequestId=$controlRequestId " +
+        "(evictedCount=$evictedCount, watermark=$watermark)",
+    cause,
 )
 
 internal class CoreRejected(
@@ -130,6 +142,7 @@ internal class CoreRuntimeActor private constructor(
     private val host: HostCapabilities,
     private val onRawHttpCompletion: ((RawHttpCompletion) -> Unit)?,
     private val hooks: CoreRuntimeHooks?,
+    private val maxRetiredCancelledControls: Int,
     private val report: (Throwable) -> Unit,
 ) {
     val runtimeId: UUID = UUID.randomUUID()
@@ -144,6 +157,8 @@ internal class CoreRuntimeActor private constructor(
     private val hostWork = mutableMapOf<RequestIdentity, MutableMap<Long, Job>>()
     private val cancelled = mutableSetOf<RequestIdentity>()
     private val retiredCancelledControls = ArrayDeque<RequestIdentity>()
+    private var evictedRetiredControlCount = 0L
+    private var evictedRetiredControlWatermark = 0L
     @Volatile private var closing = false
     @Volatile private var stopping = false
     private val consumer = scope.launch { consume() }
@@ -184,13 +199,39 @@ internal class CoreRuntimeActor private constructor(
         }
     }
 
+    private fun acceptWithHook(wire: String) {
+        hooks?.onBeforeAccept?.invoke(wire)
+        accept(wire)
+    }
+
+    private fun drainReadyDeferredEvents(deferredEvents: ArrayDeque<String>) {
+        if (deferredEvents.isEmpty()) return
+        val pendingDeferred = deferredEvents.size
+        repeat(pendingDeferred) {
+            if (stopping) return
+            val wire = deferredEvents.removeFirst()
+            if (hooks?.shouldDeferEvent?.invoke(wire) == true) {
+                deferredEvents.addLast(wire)
+            } else {
+                acceptWithHook(wire)
+            }
+        }
+    }
+
     private fun consume() {
+        val deferredEvents = ArrayDeque<String>()
         try {
             while (!stopping) {
-                val event = binding.pollEventBytes(2, TimeUnit.SECONDS) ?: continue
+                drainReadyDeferredEvents(deferredEvents)
+                if (stopping) break
+                val timeoutMs = if (deferredEvents.isEmpty()) 2_000L else 20L
+                val event = binding.pollEventBytes(timeoutMs, TimeUnit.MILLISECONDS) ?: continue
                 val wire = event.decodeToString()
-                hooks?.onBeforeAccept?.invoke(wire)
-                accept(wire)
+                if (hooks?.shouldDeferEvent?.invoke(wire) == true) {
+                    deferredEvents.addLast(wire)
+                } else {
+                    acceptWithHook(wire)
+                }
             }
         } catch (failure: Exception) {
             if (!stopping) {
@@ -223,7 +264,7 @@ internal class CoreRuntimeActor private constructor(
                         else IllegalStateException("Unexpected terminal $key")
                     binding.ackEvent(delivery)
                     var deferredFailure: (() -> Unit)? = null
-                    var shouldReport = false
+                    var reportedFailure: Throwable? = null
                     synchronized(state) {
                         val original = hostReplies.remove(key)
                         if (original != null) {
@@ -232,14 +273,24 @@ internal class CoreRuntimeActor private constructor(
                                 // Leave pending[original] alive so Core's CANCELLED terminal settles it
                                 // and clears Core's active host operation.
                                 deferredFailure = cancelOrFailOriginalLocked(original, failure)
-                                shouldReport = true
+                                reportedFailure = failure
                             }
                         } else if (!retiredCancelledControls.remove(key)) {
-                            shouldReport = true
+                            reportedFailure =
+                                if (evictedRetiredControlCount > 0L && key.requestId <= evictedRetiredControlWatermark) {
+                                    RetiredControlTrackingOverflowException(
+                                        controlRequestId = key.requestId,
+                                        evictedCount = evictedRetiredControlCount,
+                                        watermark = evictedRetiredControlWatermark,
+                                        cause = failure,
+                                    )
+                                } else {
+                                    failure
+                                }
                         }
                     }
                     deferredFailure?.invoke()
-                    if (shouldReport) report(failure)
+                    reportedFailure?.let(report)
                 } else {
                     val settle = owner.decode(wire, event.type == "error", key)
                     binding.ackEvent(delivery)
@@ -296,8 +347,10 @@ internal class CoreRuntimeActor private constructor(
     /** Caller must hold [state]. */
     private fun recordRetiredCancelledControlLocked(controlKey: RequestIdentity) {
         if (controlKey in retiredCancelledControls) return
-        if (retiredCancelledControls.size >= MAX_RETIRED_CANCELLED_CONTROLS) {
-            retiredCancelledControls.removeFirst()
+        if (retiredCancelledControls.size >= maxRetiredCancelledControls) {
+            val evicted = retiredCancelledControls.removeFirst()
+            evictedRetiredControlCount++
+            evictedRetiredControlWatermark = maxOf(evictedRetiredControlWatermark, evicted.requestId)
         }
         retiredCancelledControls.addLast(controlKey)
     }
@@ -581,7 +634,7 @@ internal class CoreRuntimeActor private constructor(
         private const val STATUS_PROTOCOL_ERROR = 4
         private const val STATUS_BUSY = 5
         private const val STATUS_RESOURCE_EXHAUSTED = 6
-        private const val MAX_RETIRED_CANCELLED_CONTROLS = 64
+        internal const val MAX_RETIRED_CANCELLED_CONTROLS = 64
 
         private fun isHostErrorCommand(command: String): Boolean =
             runCatching {
@@ -602,15 +655,17 @@ internal class CoreRuntimeActor private constructor(
             host: HostCapabilities,
             onRawHttpCompletion: ((RawHttpCompletion) -> Unit)?,
             report: (Throwable) -> Unit,
-        ): CoreRuntimeActor = openWithHooks(config, host, onRawHttpCompletion, null, report)
+        ): CoreRuntimeActor = openWithHooks(config, host, onRawHttpCompletion, null, report = report)
 
         internal suspend fun openWithHooks(
             config: ReaderRuntimeConfig,
             host: HostCapabilities,
             onRawHttpCompletion: ((RawHttpCompletion) -> Unit)? = null,
             hooks: CoreRuntimeHooks? = null,
+            maxRetiredCancelledControls: Int = MAX_RETIRED_CANCELLED_CONTROLS,
             report: (Throwable) -> Unit,
         ): CoreRuntimeActor {
+            require(maxRetiredCancelledControls > 0) { "maxRetiredCancelledControls must be positive" }
             var opened: CoreRuntimeActor? = null
             try {
                 return withContext(Dispatchers.IO) {
@@ -621,7 +676,14 @@ internal class CoreRuntimeActor private constructor(
                         binding.close()
                         throw failure
                     }
-                    val runtime = CoreRuntimeActor(binding, host, onRawHttpCompletion, hooks, report)
+                    val runtime = CoreRuntimeActor(
+                        binding = binding,
+                        host = host,
+                        onRawHttpCompletion = onRawHttpCompletion,
+                        hooks = hooks,
+                        maxRetiredCancelledControls = maxRetiredCancelledControls,
+                        report = report,
+                    )
                     opened = runtime
                     val manifest = runtime.call(ReaderM1.runtimeSetHostCapabilities, RuntimeSetHostCapabilitiesParams(
                         capabilities = host.available.sortedBy { it.wireValue }, platform = "android",
